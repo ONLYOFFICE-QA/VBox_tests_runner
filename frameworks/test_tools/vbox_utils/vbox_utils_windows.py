@@ -54,11 +54,7 @@ class VboxUtilsWindows:
 
     def download_report(self, path_from: str, path_to: str) -> bool:
         out = self.file.copy_from(path_from, path_to)
-
-        if out.stderr and 'no such file or directory' in out.stderr.lower():
-            return False
-
-        return True
+        return out.returncode == 0
 
     def _upload(self, local_path: str, remote_path: str, try_num: int = 10, interval: int = 3) -> None:
         print(f"[green]|INFO|{self.file.vm.name}| Upload file [cyan]{local_path}[/] to [cyan]{remote_path}[/]")
@@ -111,9 +107,15 @@ class VboxUtilsWindows:
             return self.paths.remote.script_path
 
         if self.paths.remote.run_script_name.endswith(".ps1"):
-            # vboxwrapper runs `powershell.exe "<cmd>"` inside powershell.exe, so the guest parses
-            # `powershell.exe <cmd>`: <cmd> holds the arguments of a nested powershell.exe.
-            return f"-ExecutionPolicy Bypass -File '{self.paths.remote.script_path}'; exit $LASTEXITCODE"
+            # vboxwrapper runs `powershell.exe -Command <cmd>`, which ends with 1 for any failure of the script.
+            # Pass on the exit code of the script instead, and 1 if it did not run at all (missing, parse error):
+            # $LASTEXITCODE stays $null then, and a bare `exit $LASTEXITCODE` would report 0.
+            script_path = self.paths.remote.script_path.replace("'", "''")
+            return (
+                "Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force; $LASTEXITCODE = $null; "
+                f"& '{script_path}'; $ok = $?; "
+                "if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $ok) { exit 1 }; exit 0"
+            )
 
         if self.paths.remote.run_script_name.endswith(".sh"):
             return f"chmod +x {self.paths.remote.script_path} && {self.paths.remote.script_path}"
