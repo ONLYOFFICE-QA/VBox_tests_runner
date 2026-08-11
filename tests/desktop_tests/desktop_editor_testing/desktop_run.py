@@ -42,7 +42,7 @@ def run_old_desktop_tests(
     if not only_portal:
         if names:
             data.check_vm_names()
-        run_on_vms(DesktopTest, data, num_processes, headless)
+        run_on_vms(DesktopTest, data, num_processes, headless, vm_startup_delay=5)
         report.get_full(data.version)
 
     if only_portal and not report.exists():
