@@ -227,7 +227,7 @@ def desktop_test(
             if isinstance(names, list):
                 data.vm_names = names
             data.status_bar = False
-            multiprocess.run(DesktopTest, data, num_processes, 10, headless)
+            multiprocess.run(DesktopTest, data, num_processes, 5, headless)
         else:
             data.status_bar = True
             for vm in Vbox().check_vm_names(names if isinstance(names, list) else [names] if names else data.vm_names):
