@@ -40,6 +40,7 @@
     "Windows8.1",
     "Ubuntu25.04",
     "AlmaLinux9.6",
-    "MXLinux23.6"
+    "MXLinux23.6",
+    "CentOS10"
   ]
 }
