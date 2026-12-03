@@ -389,7 +389,6 @@ def builder_test(
             for vm in vms:
                 BuilderTests(vm, data).run(headless=headless)
 
-    reset_vbox(c, soft=True)
     data.report.get_full()
 
     if only_portal and not isfile(report_path):
