@@ -4,8 +4,9 @@
     "interval_minutes": 30,
     "builder_run_cmd": "uv run inv builder-test -h -p 3 --version {version} --connect-portal --telegram",
     "desktop_run_cmd": "uv run inv desktop-test -d -h -p 5 --version {version} --telegram --open-retries 1 --connect-portal",
+    "desktop_pp_run_cmd": "uv run inv desktop-pp-test -h -p 5 --version {version} --telegram",
     "core_run_cmd": "uv run inv conversion-test --telegram -q --version {version}",
-    "base_version": "9.5.0",
+    "base_version": "10.0.5",
     "max_builds": 50,
     "recheck_count": 2,
     "recheck_all": false,
@@ -14,6 +15,7 @@
     "any_package_exists": true,
     "test_execution_order": [
         "desktop",
+        "desktop_pp",
         "builder",
         "core"
     ]
