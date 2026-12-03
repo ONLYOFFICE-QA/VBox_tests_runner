@@ -18,7 +18,8 @@ from apscheduler.triggers.cron import CronTrigger
 
 from frameworks.package_checker import PackageURLChecker
 from frameworks.jenkins import Jenkins
-from .config import SchedulerConfig
+from frameworks.VersionHandler import VersionHandler
+from .config import SchedulerConfig, TEST_TYPES
 
 
 class TestScheduler:
@@ -29,6 +30,13 @@ class TestScheduler:
     when new versions are detected, with intelligent version tracking
     to avoid duplicate test execution.
     """
+
+    package_categories: Dict[str, str] = {"desktop_pp": "desktop_portable"}
+    """Category of the package checker templates a test type needs, when it is not the test type itself: the
+    puppeteer desktop tests run the portable builds."""
+    min_versions: Dict[str, str] = {"desktop_pp": "10.0.3.15"}
+    """The first build a test type runs on (desktop_pp: PuppeteerTestData.min_version). An older build is skipped
+    and not cached: desktop-pp-test refuses it and would fail on every check."""
 
     def __init__(
         self,
@@ -55,7 +63,7 @@ class TestScheduler:
         """
         if isfile(self.tested_versions_file):
             return File.read_json(self.tested_versions_file)
-        return {"builder": [], "desktop": [], "core": []}
+        return {test_type: [] for test_type in TEST_TYPES}
 
     def save_tested_versions(self, tested_versions: Dict[str, List[str]]) -> None:
         """
@@ -222,7 +230,7 @@ class TestScheduler:
         :return: True if successful, False otherwise
         """
         try:
-            empty_versions = {"builder": [], "desktop": [], "core": []}
+            empty_versions = {test_type: [] for test_type in TEST_TYPES}
             self.save_tested_versions(empty_versions)
             print("[green]|INFO| Tested versions cache cleared successfully[/]")
             return True
@@ -332,8 +340,13 @@ class TestScheduler:
 
         new_versions = {}
         for test_type in self.config.test_execution_order:
+            min_version = self.min_versions.get(test_type)
+            if min_version and VersionHandler(latest_version) < VersionHandler(min_version):
+                print(f"[blue]|INFO| {test_type} runs on builds {min_version} and later, skipping {latest_version}[/]")
+                continue
+
             if not self.config.any_package_exists:
-                if not self._check_all_packages_exist(latest_version, test_type):
+                if not self._check_all_packages_exist(latest_version, self.package_categories.get(test_type, test_type)):
                     print(f"[yellow]|WARNING| Not all {test_type} packages exist for version {latest_version}, skipping[/]")
                     continue
 

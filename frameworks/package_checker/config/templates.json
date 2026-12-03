@@ -10,6 +10,15 @@
     "rhel-arm64": "{host}/desktop/linux/rhel/onlyoffice-desktopeditors-{version}-{build}.el7.aarch64.rpm",
     "suse-arm64": "{host}/desktop/linux/suse/onlyoffice-desktopeditors-{version}-{build}.suse12.aarch64.rpm"
   },
+  "desktop_portable": {
+    "win-x64": "{host}/desktop/win/generic/ONLYOFFICE-DesktopEditors-{version}.{build}-x64.zip",
+    "win-x86": "{host}/desktop/win/generic/ONLYOFFICE-DesktopEditors-{version}.{build}-x86.zip",
+    "win-arm64": "{host}/desktop/win/generic/ONLYOFFICE-DesktopEditors-{version}.{build}-arm64.zip",
+    "linux-x64": "{host}/desktop/linux/generic/onlyoffice-desktopeditors-{version}-{build}-x86_64.tar.xz",
+    "linux-arm64": "{host}/desktop/linux/generic/onlyoffice-desktopeditors-{version}-{build}-aarch64.tar.xz",
+    "mac-x64": "{host}/desktop/mac/x86_64/{version}/{build}/ONLYOFFICE-x86_64-{version}.zip",
+    "mac-arm64": "{host}/desktop/mac/arm/{version}/{build}/ONLYOFFICE-arm-{version}.zip"
+  },
   "builder": {
     "win-64": "{host}/archive/{branch}/v{version}/{build}/builder-win-64.7z",
     "win-32": "{host}/archive/{branch}/v{version}/{build}/builder-win-32.7z",

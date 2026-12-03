@@ -154,8 +154,9 @@ class PuppeteerReport:
         ok = tests['Status'].isin(self.ok_statuses)
         warnings = int(tests['Status'].eq(self.warning_status).sum())
         failed_vm = list(df[df['Status'] == self.portal_data.test_status.failed_create_vm]['Vm_name'].unique())
+        no_package_vm = list(df[df['Status'] == self.portal_data.test_status.not_exists_package]['Vm_name'].unique())
         missing = self.get_missing_vm_names(data.vm_names, df=df)
-        error_vms = self.get_error_vm_list(df=df)
+        error_vms = list(self._error_rows(df)['Vm_name'].unique())
 
         head = [
             f"{data.title} DesktopEditors puppeteer tests completed on version: `{data.version}`\n",
@@ -172,6 +173,8 @@ class PuppeteerReport:
             vm_lines.append(f"`{vm_name}`: {passed}/{len(vm_tests)} passed{not_complete}\n")
 
         tail = []
+        if no_package_vm:
+            tail.append(f"\nPackage not exists for VM: `{', '.join(no_package_vm)}`\n")
         if failed_vm:
             tail.append(f"\nFailed to create VM: `{', '.join(failed_vm)}`\n")
         if missing:
@@ -182,6 +185,8 @@ class PuppeteerReport:
 
     def _fit_caption(self, head: list[str], vm_lines: list[str], tail: list[str]) -> str:
         """Drop whole VM lines (never a part of one: a cut backtick breaks Markdown) until the caption fits."""
+        if not vm_lines:  # no VM ran tests (no build, no VM created): the tail says why
+            return ''.join([*head, *tail])[:self.caption_limit]
         shown = list(vm_lines)
         while shown:
             more = len(vm_lines) - len(shown)
@@ -191,9 +196,15 @@ class PuppeteerReport:
             shown.pop()
         return ''.join([*head, f"{len(vm_lines)} VMs in the report\n", *tail])[:self.caption_limit]
 
+    def _error_rows(self, df: pd.DataFrame) -> pd.DataFrame:
+        """
+        The rows the Telegram message counts as errors: not passed, and not a VM without its build - that one ran
+        no tests and is listed apart, as desktop-test does.
+        """
+        return df[~df['Status'].isin(self.ok_statuses) & (df['Status'] != self.portal_data.test_status.not_exists_package)]
+
     def _write_errors_only(self) -> Optional[str]:
-        df = self.read()
-        errors = df[~df['Status'].isin(self.ok_statuses)]
+        errors = self._error_rows(self.read())
         if errors.empty:
             return None
         errors_path = join(self.dir, f"{basename(self.path).rsplit('.', 1)[0]}_errors_only.csv")

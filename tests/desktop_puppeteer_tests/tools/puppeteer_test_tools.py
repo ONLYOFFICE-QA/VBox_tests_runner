@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import zipfile
 from os.path import join, isfile
+from typing import Optional
 
 from host_tools.utils import Dir
 from rich import print
@@ -8,6 +9,8 @@ from vboxwrapper import VirtualMachinException
 
 from frameworks.VboxMachine import VboxMachine
 from frameworks.decorators import vm_data_created
+from frameworks.package_checker.check_packages import PackageURLChecker
+from frameworks.package_checker.report import CSVReport
 from frameworks.test_data import PortalData
 from frameworks.test_tools import TestTools, TestToolsWindows, TestToolsLinux
 
@@ -28,6 +31,9 @@ class PuppeteerTestTools:
     unsupported_os = ('vista',)
     """Windows Vista runs .bat scripts and no Node.js 20."""
     run_log_tail_lines = 15
+    package_category = 'desktop_portable'
+    """Category of the package checker templates with the portable builds run.py downloads (Dep.Tests
+    puppeteer/engine/script/python/install.py, DESKTOP_PACKAGES): the Windows zip and the Linux tar.xz."""
 
     def __init__(self, vm_name: str, test_data: PuppeteerTestData):
         self.data = test_data
@@ -36,6 +42,73 @@ class PuppeteerTestTools:
         self.test_tools = self._get_test_tools()
         self.paths = None
         self._initialize_report()
+        self.package_checker = PackageURLChecker()
+        self.__package_name: Optional[str] = None
+        self.__package_report: Optional[CSVReport] = None
+
+    @property
+    def package_name(self) -> str:
+        """
+        Name of the portable build this VM downloads in the ``desktop_portable`` templates: ``win-``, ``mac-`` or
+        ``linux-<arch>``. Taken from the guest OS type of the VM settings (VboxMachine.os_name), not from os_type:
+        that one is a guest property left by the last boot and is ``unknown`` on a VM that has not reported it
+        (CentOS10). Arch as run.py takes it from the machine: ``arm64`` for a VM whose name says arm64 (os_name ends
+        with it), ``x86`` for a 32-bit guest type, ``x64`` otherwise.
+        """
+        if self.__package_name is None:
+            os_name = self.vm.os_name
+            os_family = 'win' if 'windows' in os_name else 'mac' if 'mac os' in os_name else 'linux'
+            if 'arm64' in os_name:
+                arch = 'arm64'
+            elif '32-bit' in (self.vm.vm.get_parameter('ostype') or ''):
+                arch = 'x86'
+            else:
+                arch = 'x64'
+            self.__package_name = f"{os_family}-{arch}"
+        return self.__package_name
+
+    @property
+    def package_report(self) -> CSVReport:
+        if self.__package_report is None:
+            self.__package_report = self.package_checker.get_report(self.data.version.without_build)
+        return self.__package_report
+
+    def check_package_exists(self) -> bool:
+        """
+        Whether the portable build of this VM is published (the result of the package checker report, checked
+        again on S3 when the report has no result or says it is missing). A missing build is written to the
+        report as PACKAGE_NOT_EXISTS and the tests do not start on this VM.
+
+        :return: True if the build exists
+        """
+        version = str(self.data.version)
+        if self.package_report.get_result(version=version, name=self.package_name, category=self.package_category):
+            return True
+
+        result = self.package_checker.run(
+            versions=self.data.version,
+            names=[self.package_name],
+            categories=[self.package_category],
+            stdout=False
+        )
+        package = result.get(version, {}).get(self.package_category, {}).get(self.package_name, {})
+        if package.get('result'):
+            return True
+
+        self.handle_package_not_exists(url=package.get('url'))
+        return False
+
+    def handle_package_not_exists(self, url: Optional[str] = None) -> None:
+        print(
+            f"[bold red]|ERROR|{self.vm.name}| Package {self.package_category} {self.package_name} is not exists"
+            f"{f': {url}' if url else ''}"
+        )
+        self.report.write_status(
+            os_name=self.vm.os_name,
+            vm_name=self.vm.name,
+            version=str(self.data.version),
+            status=self.portal_data.test_status.not_exists_package
+        )
 
     @property
     def out_dir(self) -> str:

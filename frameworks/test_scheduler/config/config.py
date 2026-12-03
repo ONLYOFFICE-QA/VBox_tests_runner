@@ -11,8 +11,11 @@ from pathlib import Path
 from typing import Optional, List
 import re
 from rich import print
-from pydantic import BaseModel, conint, constr, field_validator
+from pydantic import BaseModel, conint, constr, field_validator, model_validator
 from host_tools import singleton
+
+TEST_TYPES = ("builder", "desktop", "desktop_pp", "core")
+"""Test types of test_execution_order: each runs the command <type>_run_cmd of the config."""
 
 
 class SchedulingConfigModel(BaseModel):
@@ -49,20 +52,23 @@ class CommandConfigModel(BaseModel):
     Attributes:
         builder_run_cmd (str): Command template for running builder tests.
         desktop_run_cmd (str): Command template for running desktop tests.
+        desktop_pp_run_cmd (str): Command template for running the puppeteer desktop tests
+            (optional, needed when desktop_pp is in test_execution_order).
     """
 
     builder_run_cmd: constr(strip_whitespace=True, min_length=1)
     desktop_run_cmd: constr(strip_whitespace=True, min_length=1)
+    desktop_pp_run_cmd: Optional[constr(strip_whitespace=True, min_length=1)] = None
     core_run_cmd: constr(strip_whitespace=True, min_length=1)
 
-    @field_validator("builder_run_cmd", "desktop_run_cmd", "core_run_cmd")
+    @field_validator("builder_run_cmd", "desktop_run_cmd", "desktop_pp_run_cmd", "core_run_cmd")
     def validate_commands_have_version_placeholder(cls, v):
         """
         Validate that command templates contain {version} placeholder.
 
         :param v: The command string to validate
         """
-        if "{version}" not in v:
+        if v is not None and "{version}" not in v:
             raise ValueError("Command must contain {version} placeholder")
         return v
 
@@ -126,11 +132,10 @@ class TestSchedulerConfigModel(BaseModel):
 
         :param v: List of test execution order
         """
-        valid_tests = {"builder", "desktop", "core"}
         for test in v:
-            if test not in valid_tests:
+            if test not in TEST_TYPES:
                 raise ValueError(
-                    f"Invalid test type '{test}'. Valid types: {valid_tests}"
+                    f"Invalid test type '{test}'. Valid types: {set(TEST_TYPES)}"
                 )
 
         # Check for duplicates
@@ -138,6 +143,16 @@ class TestSchedulerConfigModel(BaseModel):
             raise ValueError("Test execution order contains duplicate entries")
 
         return v
+
+    @model_validator(mode="after")
+    def validate_commands_of_enabled_tests(self):
+        """
+        Validate that every test of test_execution_order has its command (desktop_pp_run_cmd is optional).
+        """
+        for test in self.test_execution_order:
+            if not getattr(self.commands, f"{test}_run_cmd", None):
+                raise ValueError(f"Test '{test}' is in test_execution_order but {test}_run_cmd is not set")
+        return self
 
 
 @singleton
@@ -197,6 +212,7 @@ class SchedulerConfig:
             "commands": {
                 "builder_run_cmd": config_data.get("builder_run_cmd"),
                 "desktop_run_cmd": config_data.get("desktop_run_cmd"),
+                "desktop_pp_run_cmd": config_data.get("desktop_pp_run_cmd"),
                 "core_run_cmd": config_data.get("core_run_cmd"),
             },
             "versions": {
@@ -229,6 +245,7 @@ class SchedulerConfig:
             f"  [blue]Commands:[/]\n"
             f"    Builder Command: {self.commands.builder_run_cmd}\n"
             f"    Desktop Command: {self.commands.desktop_run_cmd}\n"
+            f"    Desktop Puppeteer Command: {self.commands.desktop_pp_run_cmd}\n"
             f"    Conversion Command: {self.commands.core_run_cmd}\n"
             f"  [blue]Versions:[/]\n"
             f"    Base Version: {self.versions.base_version}\n"
@@ -276,6 +293,7 @@ class SchedulerConfig:
             "test_execution_order": updated_config.test_execution_order,
             "builder_run_cmd": updated_config.commands.builder_run_cmd,
             "desktop_run_cmd": updated_config.commands.desktop_run_cmd,
+            "desktop_pp_run_cmd": updated_config.commands.desktop_pp_run_cmd,
             "core_run_cmd": updated_config.commands.core_run_cmd,
             "base_version": updated_config.versions.base_version,
             "max_builds": updated_config.versions.max_builds,

@@ -103,7 +103,9 @@ def scheduled_tests(
     This task sets up a scheduler that:
     - Checks for new versions every 30 minutes
     - Only runs between 2 AM and 3 PM
-    - Automatically runs builder and desktop tests for new versions
+    - Automatically runs the tests of test_execution_order (desktop, desktop_pp - the puppeteer desktop tests,
+      builder, core) for new versions; each VM runs only when its package (for desktop_pp - the portable build)
+      exists on S3
     - Sends results to report portal
 
     :param c: Context (invoke requirement)
@@ -233,8 +235,6 @@ def desktop_test(
 
         report.get_full(data.version)
 
-
-    reset_vbox(c, soft=True)
     if only_portal and not isfile(data.full_report_path):
         raise FileNotFoundError(f"Report file {data.full_report_path} not found")
 
