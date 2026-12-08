@@ -1,7 +1,7 @@
 {
   "title": "ONLYOFFICE",
   "dep_test_repo": "git@git.onlyoffice.com:ONLYOFFICE-QA/Dep.Tests.git",
-  "dep_test_branch": "",
+  "dep_test_branch": "fix/guard-exposed-functions-on-unload",
   "pp_files_repo": "git@github.com:ONLYOFFICE-data/pp-files.git",
   "pp_files_branch": "",
   "document_formats_repo": "git@git.onlyoffice.com:ONLYOFFICE/document-formats.git",
