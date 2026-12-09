@@ -100,8 +100,32 @@ class VmManager:
         print(f"[yellow]Found {len(vm_to_update)} VM(s) that need updating.[/yellow]")
         self._execute_parallel_methods(vm_to_update, 'download', cores=cores, description="Downloading VM files...")
         self._execute_parallel_methods(vm_to_update, 'unpack', cores=cores, description="Unpacking VMs...")
-        print(f"[green]Successfully updated {len(vm_to_update)} VM(s).[/green]")
+
+        not_updated = self._get_not_updated_on_host([vm_updater.vm.name for vm_updater in vm_to_update])
+        if not_updated:
+            print(f"[bold red]|ERROR| Failed to update {len(not_updated)} VM(s) on host: {not_updated}[/bold red]")
+        print(f"[green]Successfully updated {len(vm_to_update) - len(not_updated)} VM(s).[/green]")
         return vm_to_update
+
+    def _get_not_updated_on_host(self, vm_names: List[str]) -> List[str]:
+        """
+        Get the VMs that still need an update on host after it.
+
+        Fresh updaters read the registration again: the updaters of the update keep the snapshot info
+        cached from before it. Without the S3 metadata the update can't be confirmed.
+
+        :param vm_names: Names of the updated VMs
+        :return: Names of the VMs that are not updated
+        """
+        not_updated = []
+        for vm_updater in self._get_vm_updaters(vm_names):
+            try:
+                if not vm_updater.s3_object_metadata or vm_updater.is_needs_update_on_host():
+                    not_updated.append(vm_updater.vm.name)
+            except Exception as e:
+                print(f'[bold red]|ERROR|{vm_updater.vm.name}| Failed to check the update: {e}')
+                not_updated.append(vm_updater.vm.name)
+        return not_updated
 
     def _prepare_vm_for_compression(self, vm_updaters: List[VmUpdater]) -> None:
         """
@@ -222,22 +246,22 @@ class VmManager:
         if not objects:
             return []
         max_workers = int(cores) if cores else int(self.s3.cores)
-        with console.status(f'[cyan]{description}[/cyan]') as status:
+        with console.status(f'[cyan]{description}[/cyan]'):
             with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
                 futures = [executor.submit(getattr(obj, method), *(method_args or ()), **(method_kwargs or {})) for obj in objects]
-                status.update(self._process_result(futures))
+                return self._process_result(futures)
 
-    def _process_result(self, futures: list) -> Any | None:
+    def _process_result(self, futures: list) -> List[Any]:
         """
-        Processes the results of futures and handles any exceptions.
+        Wait for every future and print the exception of each one that failed.
 
-        :param future: A Future object from concurrent execution.
-        :return: The result of the first successful future, or None if an error occurs.
+        :param futures: Future objects from concurrent execution.
+        :return: The results of the futures that succeeded.
         """
+        results = []
         for future in concurrent.futures.as_completed(futures):
             try:
-                return future.result()
+                results.append(future.result())
             except Exception as e:
                 print(f'[bold red] Exception occurred: {e}')
-                return None
-        return None
+        return results
