@@ -3,13 +3,11 @@ from datetime import datetime
 from os.path import isfile
 from pathlib import Path
 import re
-from subprocess import CompletedProcess
 from threading import Lock
 from typing import Optional
 import zipfile
 from host_tools import File
-from vboxwrapper import VirtualMachine, VirtualMachinException
-from vboxwrapper.commands import Commands
+from vboxwrapper import VboxApi, VirtualMachine, VirtualMachinException
 from ..s3 import S3Vbox
 from ..console import MyConsole
 
@@ -29,7 +27,6 @@ class VmUpdater:
     vm_uuid_key = 'uuid'
     vm_date_key = 'created'
     required_snapshot_params = [vm_uuid_key, vm_date_key]
-    _cmd = Commands()
     # the updates run in threads: a disk that one closes would break the list of disks another one reads
     _registry_lock = Lock()
 
@@ -328,9 +325,12 @@ class VmUpdater:
         """
         Unregister the VM from VirtualBox when it is registered, keeping its files.
 
+        Its hard disks are closed as well: left open, VirtualBox moves them to its global media registry,
+        where they stay after the folder is deleted.
+
         :raises VirtualMachinException: If the VM is running or VirtualBox refuses to unregister it
         """
-        if not self._is_registered():
+        if not self.vm.is_registered():
             self._close_left_disks()
             return
 
@@ -339,69 +339,49 @@ class VmUpdater:
                 f"[red]|ERROR|{self.vm.name}| The VM is running, power it off before the update"
             )
 
-        result = self._vboxmanage(f'unregistervm "{self.vm.name}"')
-        if result.returncode != 0:
+        try:
+            # hard disks come back in an order they can be closed in: children before parents
+            hard_disks = self.vm.machine.unregister(VboxApi.constants().CleanupMode_DetachAllReturnHardDisksOnly)
+        except Exception as error:  # pylint: disable=broad-except -- COM and XPCOM raise their own types
             raise VirtualMachinException(
-                f"[red]|ERROR|{self.vm.name}| Failed to unregister the VM before the update: {result.stderr}"
-            )
+                f"[red]|ERROR|{self.vm.name}| Failed to unregister the VM before the update: {error}"
+            ) from error
 
-        self._close_left_disks()
+        for hard_disk in hard_disks or []:
+            self._close_disk(hard_disk)
+
+        self.vm.info.refresh()
         self._log("Unregistered the VM to register it again from the unpacked files", color='yellow')
 
     def _close_left_disks(self) -> None:
         """
-        Close the disks of the unregistered VM that VirtualBox still knows.
+        Close the disks of the unregistered VM that VirtualBox still knows, e.g. of one removed by hand.
 
-        It keeps a disk that has children, e.g. the ones earlier updates left there, and does not register the VM
-        from another folder then. Only the records are removed, not the files. VirtualBox refuses to close a disk
-        another VM uses.
+        It does not register the VM from another folder while it knows its disks.
         """
-        disks = self._get_registered_disks()
+        for hard_disk in VboxApi.array(VboxApi.vbox(), 'hardDisks'):
+            if self.vm.name in Path(hard_disk.location).parts and not VboxApi.array(hard_disk, 'machineIds'):
+                self._log(f"Closing the orphan disk [cyan]{hard_disk.location}[/cyan]", color='yellow')
+                self._close_disk(hard_disk)
 
-        def close(uuid: str) -> None:
-            for child in [child for child, (parent, _) in disks.items() if parent == uuid]:
-                close(child)
-            _, location = disks.pop(uuid)
-            result = self._vboxmanage(f'closemedium disk {uuid}')
-            if result.returncode == 0:
-                self._log(f"Closed the disk left in VirtualBox [cyan]{location}[/cyan]", color='yellow')
-            else:
-                self._log(f"Could not close the disk {location}: {result.stderr}", color='yellow', level='WARNING')
+    def _close_disk(self, hard_disk) -> None:
+        """
+        Close a hard disk: remove its record from VirtualBox, not its file.
 
-        for uuid, (_, location) in list(disks.items()):
-            if uuid in disks and self.vm.name in Path(location).parts:
-                close(uuid)
+        VirtualBox does not close a disk that has children, so the ones no VM uses are closed first,
+        e.g. the disks earlier updates left in the media registry.
 
-    def _get_registered_disks(self) -> dict:
+        :param hard_disk: IMedium object of a disk of the unregistered VM
         """
-        Get the hard disks of the media registry of VirtualBox.
-        :return: {uuid: (parent uuid or 'base', location)}
-        """
-        return {
-            uuid: (parent, location)
-            for uuid, parent, location in re.findall(
-                r"^UUID:\s+(\S+)\nParent UUID:\s+(\S+)\n(?:.+\n)*?Location:\s+(.+)$",
-                self._vboxmanage('list hdds').stdout,
-                re.MULTILINE
-            )
-        }
-
-    def _is_registered(self) -> bool:
-        """
-        Check if the VM is registered in VirtualBox by its exact name.
-
-        vm.is_registered() takes a part of a name too: Windows10 while only Windows10_x32 is registered.
-        """
-        result = self._vboxmanage('list vms')
-        if result.returncode != 0:
-            raise VirtualMachinException(f"[red]|ERROR|{self.vm.name}| Failed to list the VMs: {result.stderr}")
-        return f'"{self.vm.name}" {{' in result.stdout
-
-    def _vboxmanage(self, command: str) -> CompletedProcess:
-        """
-        Run a VBoxManage command without printing its output.
-        """
-        return self._cmd.run(f'{self._cmd.vboxmanage} {command}', stdout=False, stderr=False)
+        try:
+            for child in VboxApi.array(hard_disk, 'children'):
+                # a disk of another VM, e.g. of its linked clone, stays
+                if not VboxApi.array(child, 'machineIds'):
+                    self._log(f"Closing the orphan disk [cyan]{child.location}[/cyan]", color='yellow')
+                    self._close_disk(child)
+            hard_disk.close()
+        except Exception as error:  # pylint: disable=broad-except -- the folder is deleted anyway
+            self._log(f"Could not close the disk {hard_disk.location}: {error}", color='yellow', level='WARNING')
 
     def _register_vm(self) -> None:
         """
@@ -414,10 +394,7 @@ class VmUpdater:
             raise VirtualMachinException(f"[red]|ERROR|{self.vm.name}| VBox file not found on path: {self.vm_dir}")
 
         self._remove_useless_dvd_images(config_path=str(vbox_file))
-        # not vm.register(): it does nothing when a VM with a similar name is registered, see _is_registered
-        result = self._vboxmanage(f'registervm "{vbox_file}"')
-        if result.returncode != 0:
-            raise VirtualMachinException(f"[red]|ERROR|{self.vm.name}| Failed to register {vbox_file}: {result.stderr}")
+        self.vm.register(str(vbox_file))
 
     def _move_to_group_dir(self) -> None:
         """

@@ -1,10 +1,8 @@
 import concurrent.futures
 import shutil
-from contextlib import contextmanager
 from pathlib import Path
-from subprocess import CompletedProcess
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from vboxwrapper import VirtualMachinException
@@ -26,7 +24,7 @@ def make_updater(tmp_path: Path, vm: MagicMock) -> VmUpdater:
 
 
 def registered_vm(vm_dir: Path, default_dir: Path) -> MagicMock:
-    """A powered off VM registered from vm_dir."""
+    """A powered off VM registered from vm_dir; unregister() makes it unknown to VirtualBox."""
     vm_dir.mkdir(parents=True, exist_ok=True)
     (vm_dir / f'{vm_dir.name}.vbox').write_text('old')
     vm = MagicMock()
@@ -35,80 +33,74 @@ def registered_vm(vm_dir: Path, default_dir: Path) -> MagicMock:
     vm.info.config_path = str(vm_dir / f'{vm.name}.vbox')
     vm.info.default_vm_dir = str(default_dir)
     vm.get_group_name.return_value = vm_dir.parent.name
+    state = {'registered': True}
+    vm.is_registered.side_effect = lambda: state['registered']
+
+    def unregister(_mode):
+        state['registered'] = False
+        return [vm.child_disk, vm.parent_disk]
+
+    vm.machine.unregister.side_effect = unregister
     return vm
 
 
-class FakeVBoxManage:
-    """The VBoxManage commands of the updater on a registry of VMs and disks: {uuid: (parent uuid, location)}."""
+class FakeDisk:
+    """A medium of the registry: as VirtualBox does, it refuses to close while it has children or a VM uses it."""
 
-    def __init__(self, vms: list, disks: dict = None, disks_in_use: tuple = (), fails: str = None):
-        self.vms = list(vms)
-        self.fails = fails
-        self.disks = dict(disks or {})
-        self.disks_in_use = disks_in_use
-        self.events = []
+    def __init__(self, location: str, children: tuple = (), machine_ids: tuple = ()):
+        self.location = location
+        self.children = list(children)
+        self.machineIds = list(machine_ids)
+        self.parent = None
+        self.closed = False
+        for child in self.children:
+            child.parent = self
 
-    def __call__(self, command: str) -> CompletedProcess:
-        self.events.append(command)
-        stdout, error = '', ''
-        if self.fails and command.startswith(self.fails):
-            error = f'{self.fails} failed'
-        elif command == 'list vms':
-            stdout = '\n'.join(f'"{name}" {{{name}-uuid}}' for name in self.vms)
-        elif command == 'list hdds':
-            stdout = '\n\n'.join(
-                f'UUID:           {uuid}\nParent UUID:    {parent}\nState:          created\n'
-                f'Type:           normal (base)\nLocation:       {location}\nStorage format: VDI'
-                for uuid, (parent, location) in self.disks.items()
-            )
-        elif command.startswith('unregistervm'):
-            self.vms.remove(command.split('"')[1])
-        elif command.startswith('registervm'):
-            self.vms.append(Path(command.split('"')[1]).stem)
-        elif command.startswith('closemedium disk'):
-            uuid = command.split()[-1]
-            if uuid in self.disks_in_use or any(parent == uuid for parent, _ in self.disks.values()):
-                error = f'Cannot close medium {uuid}'
-            else:
-                del self.disks[uuid]
-        return CompletedProcess(command, 1 if error else 0, stdout=stdout, stderr=error)
-
-    def changes(self) -> list:
-        return [event.split()[0] for event in self.events if not event.startswith('list')]
+    def close(self):
+        if self.children or self.machineIds:
+            raise RuntimeError(f'Cannot close medium {self.location}')
+        self.closed = True
+        if self.parent:
+            self.parent.children.remove(self)
 
 
 class FakeFiles:
-    """File.delete and File.unpacking on a real folder, recorded among the VBoxManage commands."""
+    """File.delete and File.unpacking on a real folder, recording their order with unregister()."""
 
-    def __init__(self, vm: MagicMock, vboxmanage: FakeVBoxManage, fail_unpacking: bool = False):
+    def __init__(self, vm: MagicMock, fail_unpacking: bool = False):
         self.vm = vm
-        self.vboxmanage = vboxmanage
         self.fail_unpacking = fail_unpacking
+        self.events = MagicMock()
+        unregister = vm.machine.unregister.side_effect
+
+        def record_unregister(mode):
+            self.events.unregister()
+            return unregister(mode)
+
+        vm.machine.unregister.side_effect = record_unregister
 
     def delete(self, path, stdout=False, stderr=False):
-        self.vboxmanage.events.append(f'delete {path}')
+        self.events.delete(path)
         shutil.rmtree(path, ignore_errors=True)
-        if self.vm.name not in self.vboxmanage.vms:
-            # an unregistered VM has no path once the .vbox is gone
+        if not self.vm.is_registered():
+            # vboxwrapper reads the path again once the .vbox is gone, and an unregistered VM has none
             self.vm.info.config_path = None
 
     def unpacking(self, _archive, target, stdout=False):
-        self.vboxmanage.events.append(f'unpacking {target}')
+        self.events.unpacking(target)
         Path(target).mkdir(parents=True)
         (Path(target) / f'{self.vm.name}.vbox').write_text('new')
         if self.fail_unpacking:
             raise OSError('No space left on device')
 
-    @contextmanager
-    def patched(self):
-        with (
+    def patches(self):
+        return (
             patch.object(VmUpdater, 'is_needs_update_on_host', return_value=True),
-            patch.object(VmUpdater, '_vboxmanage', side_effect=self.vboxmanage),
+            patch.object(vm_updater_module, 'VboxApi'),
             patch.object(vm_updater_module.File, 'delete', side_effect=self.delete),
             patch.object(vm_updater_module.File, 'unpacking', side_effect=self.unpacking),
             patch.object(vm_updater_module, 'VirtualMachine'),
-        ):
-            yield
+        )
 
 
 class TestUnpack:
@@ -117,131 +109,125 @@ class TestUnpack:
         vm_dir = tmp_path / 'vbox' / 'DesktopTests' / 'AlmaLinux9.6'
         vm = registered_vm(vm_dir, tmp_path / 'vbox')
         updater = make_updater(tmp_path, vm)
-        vboxmanage = FakeVBoxManage(['AlmaLinux9.6'])
+        files = FakeFiles(vm)
 
-        with FakeFiles(vm, vboxmanage).patched():
+        p1, p2, p3, p4, p5 = files.patches()
+        with p1, p2, p3, p4, p5:
             updater.unpack()
 
+        assert [name for name, *_ in files.events.mock_calls] == ['unregister', 'delete', 'unpacking']
         # the folder of the registered VM, not default_vm_dir/<name>
-        assert [event for event in vboxmanage.events if not event.startswith('list')] == [
-            'unregistervm "AlmaLinux9.6"',
-            f'delete {vm_dir}',
-            f'unpacking {vm_dir}',
-            f'registervm "{vm_dir / "AlmaLinux9.6.vbox"}"',
-        ]
+        assert files.events.delete.call_args == call(str(vm_dir))
+        assert files.events.unpacking.call_args == call(str(vm_dir))
+        assert vm.child_disk.close.called and vm.parent_disk.close.called
+        vm.register.assert_called_once_with(str(vm_dir / 'AlmaLinux9.6.vbox'))
         vm.move_to.assert_not_called()
-
-    def test_vm_is_registered_again_next_to_a_vm_with_a_similar_name(self, tmp_path):
-        """vboxwrapper finds Windows10 in the name Windows10_x32 and would leave Windows10 unregistered."""
-        vm = registered_vm(tmp_path / 'vbox' / 'DesktopTests' / 'Windows10', tmp_path / 'vbox')
-        updater = make_updater(tmp_path, vm)
-        vboxmanage = FakeVBoxManage(['Windows10_x32', 'Windows10'])
-
-        with FakeFiles(vm, vboxmanage).patched():
-            updater.unpack()
-
-        assert sorted(vboxmanage.vms) == ['Windows10', 'Windows10_x32']
-        assert vboxmanage.changes() == ['unregistervm', 'delete', 'unpacking', 'registervm']
 
     def test_failed_unpacking_leaves_no_partial_folder(self, tmp_path):
         """Nothing records the folder of an unregistered VM, the next run unpacks into the default folder."""
         vm_dir = tmp_path / 'vbox' / 'DesktopTests' / 'Debian12'
         vm = registered_vm(vm_dir, tmp_path / 'vbox')
         updater = make_updater(tmp_path, vm)
-        vboxmanage = FakeVBoxManage(['Debian12'])
+        files = FakeFiles(vm, fail_unpacking=True)
 
-        with FakeFiles(vm, vboxmanage, fail_unpacking=True).patched(), pytest.raises(OSError):
+        p1, p2, p3, p4, p5 = files.patches()
+        with p1, p2, p3, p4, p5, pytest.raises(OSError):
             updater.unpack()
 
         assert not vm_dir.exists()
-        assert 'registervm' not in vboxmanage.changes()
+        vm.register.assert_not_called()
 
     def test_failed_registration_leaves_no_folder(self, tmp_path):
         vm_dir = tmp_path / 'vbox' / 'DesktopTests' / 'Debian12'
         vm = registered_vm(vm_dir, tmp_path / 'vbox')
+        vm.register.side_effect = VirtualMachinException('already exists')
         updater = make_updater(tmp_path, vm)
 
-        with (
-            FakeFiles(vm, FakeVBoxManage(['Debian12'], fails='registervm')).patched(),
-            pytest.raises(VirtualMachinException, match='registervm failed'),
-        ):
+        p1, p2, p3, p4, p5 = FakeFiles(vm).patches()
+        with p1, p2, p3, p4, p5, pytest.raises(VirtualMachinException, match='already exists'):
             updater.unpack()
 
         assert not vm_dir.exists()
 
-    @pytest.mark.parametrize('running, fails', [(True, None), (False, 'unregistervm'), (False, 'list vms')])
-    def test_files_of_a_refused_vm_are_kept(self, tmp_path, running, fails):
+    @pytest.mark.parametrize('running', [True, False], ids=['running', 'unregister fails'])
+    def test_files_of_a_refused_vm_are_kept(self, tmp_path, running):
         vm_dir = tmp_path / 'vbox' / 'DesktopTests' / 'Ubuntu22'
         vm = registered_vm(vm_dir, tmp_path / 'vbox')
         vm.power_status.return_value = running
+        vm.machine.unregister.side_effect = RuntimeError('The machine is locked')
         updater = make_updater(tmp_path, vm)
-        vboxmanage = FakeVBoxManage(['Ubuntu22'], fails=fails)
+        files = FakeFiles(vm)
 
-        with FakeFiles(vm, vboxmanage).patched(), pytest.raises(VirtualMachinException):
+        p1, p2, p3, p4, p5 = files.patches()
+        with p1, p2, p3, p4, p5, pytest.raises(VirtualMachinException):
             updater.unpack()
 
         assert (vm_dir / 'Ubuntu22.vbox').read_text() == 'old'
-        assert vboxmanage.vms == ['Ubuntu22']
-        assert not {'delete', 'unpacking'} & set(vboxmanage.changes())
+        assert not files.events.delete.called and not files.events.unpacking.called
+        assert vm.machine.unregister.called is not running
 
     def test_left_disks_of_an_unregistered_vm_are_closed(self, tmp_path):
         """VirtualBox refuses to register the VM from the default folder while it knows its disks in the group one."""
         group_dir = tmp_path / 'vbox' / 'DesktopTests'
-        x32_disk = ('base', str(group_dir / 'Windows10_x32' / 'base.vdi'))
+        orphan = FakeDisk(str(group_dir / 'Windows10' / 'orphan.vdi'))
+        left = FakeDisk(str(group_dir / 'Windows10' / 'base.vdi'), [orphan])
+        others = [FakeDisk(str(group_dir / 'Windows10_x32' / 'base.vdi')),
+                  FakeDisk(str(group_dir / 'Windows10' / 'attached.vdi'), machine_ids=('other-vm',))]
         vm = MagicMock()
         vm.name = 'Windows10'
-        vboxmanage = FakeVBoxManage(['Windows10_x32'], disks={
-            'left': ('base', str(group_dir / 'Windows10' / 'base.vdi')),
-            'orphan': ('left', str(group_dir / 'Windows10' / 'orphan.vdi')),
-            'x32': x32_disk,
-        })
+        vm.is_registered.return_value = False
 
-        self.unregister(tmp_path, vm, vboxmanage)
+        self.unregister(tmp_path, [], vm=vm, registry=[left, *others])
 
-        assert vboxmanage.disks == {'x32': x32_disk}
-        assert vboxmanage.vms == ['Windows10_x32']
+        assert left.closed and orphan.closed
+        assert not any(disk.closed for disk in others)
+        vm.machine.unregister.assert_not_called()
 
-    def test_orphan_disks_are_closed_children_first(self, tmp_path):
-        """VirtualBox keeps the disks that have children: here earlier updates left theirs in the registry."""
-        vm_dir = tmp_path / 'vbox' / 'DesktopTests' / 'Windows10_x32'
-        vm = registered_vm(vm_dir, tmp_path / 'vbox')
-        other_disk = ('base', str(tmp_path / 'vbox' / 'DesktopTests' / 'Windows10' / 'Windows10.vdi'))
-        vboxmanage = FakeVBoxManage(['Windows10_x32', 'Windows10'], disks={
-            'base-disk': ('base', str(vm_dir / 'Windows_x32.vdi')),
-            'testing-ready': ('base-disk', str(vm_dir / 'Snapshots' / '{testing-ready}.vdi')),
-            'orphan-1': ('testing-ready', str(vm_dir / 'Snapshots' / '{orphan-1}.vdi')),
-            # the VM was in the default folder then
-            'orphan-2': ('testing-ready', str(tmp_path / 'vbox' / 'Windows10_x32' / '{orphan-2}.vdi')),
-            'windows10': other_disk,
-        })
+    def test_a_disk_that_does_not_close_does_not_stop_the_update(self, tmp_path):
+        vm = registered_vm(tmp_path / 'vbox' / 'DesktopTests' / 'Ubuntu22', tmp_path / 'vbox')
+        vm.child_disk.close.side_effect = RuntimeError('in use')
+        updater = make_updater(tmp_path, vm)
 
-        output = self.unregister(tmp_path, vm, vboxmanage)
+        with patch.object(vm_updater_module, 'VboxApi'):
+            updater._unregister_vm()
+        assert vm.parent_disk.close.called
+        assert not vm.is_registered()
 
-        assert vboxmanage.disks == {'windows10': other_disk}
+    def test_orphan_child_disks_are_closed_before_their_parent(self, tmp_path):
+        """Earlier updates left the child disks of their archives in the registry, they kept the parents open."""
+        old_current = FakeDisk('old_current.vdi')
+        orphans = [FakeDisk('orphan1.vdi'), FakeDisk('orphan2.vdi'), FakeDisk('old_testing_ready.vdi', [old_current])]
+        current = FakeDisk('current.vdi')
+        testing_ready = FakeDisk('testing_ready.vdi', [current, *orphans[:2]])
+        base = FakeDisk('base.vdi', [testing_ready, orphans[2]])
+
+        output = self.unregister(tmp_path, [current, testing_ready, base])
+
+        assert all(disk.closed for disk in (current, testing_ready, base, old_current, *orphans))
         assert 'Could not close' not in output
 
-    def test_disk_of_another_vm_is_kept(self, tmp_path):
-        vm_dir = tmp_path / 'vbox' / 'DesktopTests' / 'Ubuntu22'
-        vm = registered_vm(vm_dir, tmp_path / 'vbox')
-        vboxmanage = FakeVBoxManage(['Ubuntu22', 'Clone'], disks_in_use=('linked-clone',), disks={
-            'base-disk': ('base', str(vm_dir / 'Ubuntu22.vdi')),
-            'linked-clone': ('base-disk', str(tmp_path / 'vbox' / 'Clone' / 'clone.vdi')),
-        })
+    def test_child_disk_of_another_vm_is_not_closed(self, tmp_path):
+        clone = FakeDisk('linked_clone.vdi', machine_ids=('clone-uuid',))
+        testing_ready = FakeDisk('testing_ready.vdi', [clone])
+        orphan = FakeDisk('orphan.vdi')
+        base = FakeDisk('base.vdi', [testing_ready, orphan])
 
-        output = self.unregister(tmp_path, vm, vboxmanage)
+        output = self.unregister(tmp_path, [testing_ready, base])
 
-        assert set(vboxmanage.disks) == {'base-disk', 'linked-clone'}
-        assert 'Could not close the disk' in output
-        assert 'Ubuntu22' not in vboxmanage.vms
+        assert orphan.closed
+        assert not any(disk.closed for disk in (clone, testing_ready, base))
+        assert 'Could not close the disk base.vdi' in output
 
     @staticmethod
-    def unregister(tmp_path: Path, vm: MagicMock, vboxmanage: FakeVBoxManage) -> str:
-        """Unregister the VM and return what the updater printed."""
+    def unregister(tmp_path: Path, hard_disks: list, vm: MagicMock = None, registry: list = ()) -> str:
+        """Unregister a VM with these disks and return what the updater printed."""
+        if vm is None:
+            vm = registered_vm(tmp_path / 'vbox' / 'DesktopTests' / 'Windows10_x32', tmp_path / 'vbox')
+            vm.machine.unregister.side_effect = lambda _mode: hard_disks
         updater = make_updater(tmp_path, vm)
-        with (
-            patch.object(VmUpdater, '_vboxmanage', side_effect=vboxmanage),
-            patch.object(vm_updater_module, 'print') as mock_print,
-        ):
+        with patch.object(vm_updater_module, 'VboxApi') as api, patch.object(vm_updater_module, 'print') as mock_print:
+            api.vbox.return_value = SimpleNamespace(hardDisks=registry)
+            api.array.side_effect = lambda obj, attribute: list(getattr(obj, attribute))
             updater._unregister_vm()
         return printed(mock_print)
 
