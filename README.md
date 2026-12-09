@@ -10,6 +10,7 @@
   - [desktop_tests_config.json Parameters](#desktop_tests_configjson-parameters)
   - [Desktop Test Commands](#desktop-test-commands)
   - [Desktop-test Flags](#desktop-test-flags)
+  - [Restoring the Test VMs](#restoring-the-test-vms)
 - [Builder Tests](#builder-tests)
   - [builder_tests_config.json Parameters](#builder_tests_configjson-parameters)
   - [Builder Test Commands](#builder-test-commands)
@@ -117,6 +118,33 @@ uv run inv desktop-test
   Enables report upload to Report Portal.
 - `--telegram` or `-t` _(optional)_:
   Send the report to Telegram.
+
+### Restoring the Test VMs
+
+Rolls the VMs of a VirtualBox group (by default `DesktopTests`, the test VMs)
+back to their current snapshot, the same rollback the tests do before a run.
+A running VM and a VM without a snapshot are skipped.
+
+```bash
+uv run inv reset-last-snapshot
+```
+
+- `--group-name` or `-g` _(optional)_:
+  VirtualBox group name (default: `DesktopTests`).
+  `-g None` restores all VMs of VirtualBox, the ones outside the group too
+  (asks before it):
+
+  ```bash
+  uv run inv reset-last-snapshot -g None
+  ```
+
+- `--names` or `-n` _(optional)_:
+  Only these VMs of the group: a name `-n Windows10`, a list `-n "['Windows10','Ubuntu22']"`,
+  `-n Windows10,Ubuntu22` or `-n Windows10 -n Ubuntu22`.
+- `--stop` or `-s` _(optional)_:
+  Power off running VMs first, as the tests do (asks for confirmation, `n` by default).
+- `--dry-run` or `-d` _(optional)_:
+  Only show which snapshot each VM would be restored to.
 
 ---
 
