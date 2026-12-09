@@ -549,7 +549,7 @@ def reset_last_snapshot(
     """
     if group_name and group_name.strip().lower() != 'none':
         group_name = group_name.strip().strip('/')
-        groups = [group.strip('/') for group in VboxApi.array(VboxApi.vbox(), 'machineGroups') if group.strip('/')]
+        groups = list(filter(None, Vbox().get_group_list()))
         if group_name not in groups:
             raise ValueError(f"|ERROR| Can't found group name: {group_name}. Groups: {groups}")
         source = f"the group {group_name}"
@@ -557,7 +557,12 @@ def reset_last_snapshot(
         group_name = None
         source = "VirtualBox"
 
-    vm_names = _registered_vm_names(group_name)
+    vm_names = []
+    for vm_name, vm_uuid in Vbox().vm_list(group_name):
+        if VirtualMachine(vm_uuid).info.is_inaccessible():
+            print(f"[yellow]|WARNING| The VM {vm_uuid} is inaccessible, skipped")
+        else:
+            vm_names.append(vm_name)
     selected = []
     for value in names or []:
         parsed = _parse_names(value)
@@ -698,23 +703,6 @@ def update_vm_on_s3(c, names: Union[str, List[str]] = None, cores: Optional[int]
     # # Parse names if it's a string representation of a list
     # if isinstance(names, str) and names.startswith('[') and names.endswith(']'):
     VmManager().update_vm_on_s3(vm_names=_parse_names(names), cores=cores, ignore_date=ignore_date)
-
-
-def _registered_vm_names(group_name: Optional[str] = None) -> List[str]:
-    """
-    Names of the registered VMs, only of a group if given.
-    Read through the VirtualBox API: names with spaces stay whole there (Vbox().vm_list splits them).
-    :param group_name: Group path without the leading slash, e.g. DesktopTests
-    :return: VM names
-    """
-    vm_names = []
-    for machine in VboxApi.array(VboxApi.vbox(), 'machines'):
-        if not machine.accessible:
-            print(f"[yellow]|WARNING| The VM {machine.id} is inaccessible, skipped")
-            continue
-        if group_name is None or f"/{group_name}" in VboxApi.array(machine, 'groups'):
-            vm_names.append(machine.name)
-    return vm_names
 
 
 def _parse_names(names: str) -> Optional[List[str]]:
