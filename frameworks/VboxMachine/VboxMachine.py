@@ -219,8 +219,8 @@ class VboxMachine:
         Configure VM network adapters based on configuration settings.
 
         Iterates over the list of network adapter configurations and sets
-        each adapter accordingly. For bridged adapters, selects the appropriate
-        host adapter if not explicitly specified.
+        each adapter accordingly. For bridged and host-only adapters, selects
+        the appropriate host adapter if not explicitly specified.
         """
         host_adapters = self.vm_config.host_adapters
 
@@ -237,13 +237,38 @@ class VboxMachine:
                         adapter_name = host_adapters[0]
                     else:
                         adapter_name = self.adapter_name
+            elif connect_type == "hostonly" and not adapter_name:
+                adapter_name = self._get_hostonly_adapter_name(adapter_number)
 
             self.vm.network.set_adapter(
                 turn=True,
                 adapter_number=adapter_number,
-                adapter_name=adapter_name if connect_type == "bridged" else None,
+                adapter_name=adapter_name if connect_type in ("bridged", "hostonly") else None,
                 connect_type=connect_type
             )
+
+    def _get_hostonly_adapter_name(self, adapter_number: int) -> str:
+        """
+        Get the host-only interface for an adapter that has none in the configuration.
+
+        A snapshot that never had the adapter attached to a host-only network keeps an empty interface name,
+        and the VM does not start with it. The interface the VM already uses is kept, otherwise the first
+        host-only interface of the host is taken.
+
+        :param adapter_number: Number of the VM network adapter, from 1
+        :return: Name of the host-only interface
+        :raises ValueError: If the host has no host-only interface that is up
+        """
+        hostonly_adapters = self.vm_config.hostonly_adapters
+        if not hostonly_adapters:
+            raise ValueError(
+                f"[red]|ERROR|{self.name}| The host has no host-only adapter that is up for network adapter "
+                f"{adapter_number}. Create one in VirtualBox (File > Tools > Network Manager)."
+            )
+
+        # adapters are numbered from 1 in VBoxManage and from 0 in the API
+        current_adapter = self.vm.machine.getNetworkAdapter(int(adapter_number) - 1).hostOnlyInterface
+        return current_adapter if current_adapter in hostonly_adapters else hostonly_adapters[0]
 
     def _get_memory_num(self) -> int:
         """
