@@ -1,18 +1,20 @@
 # -*- coding: utf-8 -*-
 from os import listdir
 from os.path import dirname, isfile, join
-from typing import Optional
+from typing import Iterable, Optional
 
 from host_tools import File
 from host_tools.utils import Dir
 
 from frameworks import Report
+from frameworks.test_data import PortalData
 
 
 class BuilderReport:
     titles = ['Builder_samples', 'Test_name', 'Os', 'Version', 'Exit_code', 'Stderr', 'Stdout']
     encoding = 'utf-8'
     delimiter = '\t'
+    branch_check: str = 'Branch_check'
 
     def __init__(self, report_path: str):
         """
@@ -81,6 +83,33 @@ class BuilderReport:
         ]
 
         self._writer(mode='a', message=_message)
+
+    def write_missing_branches(self, version: str, branches: Iterable) -> None:
+        """
+        Rewrite the report with a row for every repository whose configured branch does not exist and was
+        replaced by the default branch. The full report merges every CSV of the version folder, so these rows
+        show up there and in the errors-only report. Without such repositories the report is removed.
+
+        Non-ASCII characters of a branch name (a name typed in another keyboard layout) are written as escapes:
+        Report.read drops a last row that has them.
+
+        :param version: The version of the software being tested.
+        :param branches: RepoBranch of every cloned repository.
+        """
+        if isfile(self.path):
+            File.delete(self.path, stdout=False)
+
+        for branch in branches:
+            if branch.missing:
+                self.write(
+                    version=version,
+                    vm_name='',
+                    exit_code=0,
+                    builder_samples=self.branch_check,
+                    test_name=branch.repo,
+                    stderr=branch.message.encode('ascii', 'backslashreplace').decode('ascii'),
+                    stdout=PortalData().test_status.not_exists_branch
+                )
 
     def exists(self) -> bool:
         """
