@@ -130,20 +130,23 @@ uv run inv desktop-test
 - **build_tools_branch** _(optional)_:
   Git branch for downloading `build_tools` scripts (default: `master`).
 - **office_js_api_branch** _(optional)_:
-  Git branch for downloading `office_js_api` scripts. The branch is chosen in this order:
-  the configured one if the repository has it; else the branch of the tested version
-  (`hotfix/v10.0.5`, then `release/v10.0.5` for `10.0.5.x`; `develop` for `99.99.99.x`);
+  Git branch for downloading `office_js_api` scripts.
+  The branch is chosen in this order: the configured one if the repository
+  has it; else the branch of the tested version (`hotfix/v10.0.5`, then
+  `release/v10.0.5` for `10.0.5.x`; `develop` for `99.99.99.x`);
   else `master`.
 - **document_builder_samples** _(optional)_:
   Git branch for downloading `document_builder_samples` (default: `master`).
 
-Before cloning, each branch above is looked up in its repository (`git ls-remote`).
-A branch the repository does not have is replaced by the default branch (`master`;
-for `office_js_api_branch` first by the branch of the tested version, see above).
-The replacement is written to the report (`<version>_missing_branches.csv` in the version
-report folder, merged into the full and the errors-only report as a `Branch_check` row).
-The branch of every repository is printed as a table before and after the tests,
-and the Telegram message lists it too, marking branches found by version and replaced ones.
+Before cloning, each branch above is looked up in its repository
+(`git ls-remote`). A branch the repository does not have is replaced
+by the default branch (`master`; for `office_js_api_branch` first by
+the branch of the tested version, see above). The replacement is written
+to the report: `<version>_missing_branches.csv` in the version report
+folder, merged into the full and the errors-only report as a
+`Branch_check` row. The branch of every repository is printed as a table
+before and after the tests, and the Telegram message lists it too,
+marking branches found by version and replaced ones.
 
 - **token_file** _(optional)_:
   File name containing the Telegram token,
