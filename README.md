@@ -29,7 +29,7 @@ A project for running tests inside VirtualBox virtual machines.
 ## Requirements
 
 - Python 3.12
-- VirtualBox 7.1.6
+- VirtualBox 7.2.22
 - [Python package manager: uv](https://docs.astral.sh/uv/)
 
 ## Installing
