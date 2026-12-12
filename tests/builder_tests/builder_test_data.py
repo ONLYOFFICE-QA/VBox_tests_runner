@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from dataclasses import dataclass
-from os.path import isfile, join
+from os.path import dirname, isfile, join
 from typing import Dict, List
 
 from host_tools import File, HostInfo
@@ -24,9 +24,25 @@ class BuilderTestData(TestData):
         self.build_tools_branch = self.config.get('build_tools_branch')
         self.portal_project_name = self.config.get('report_portal').get('project_name')
         self.office_js_api_branch = self.config.get('office_js_api_branch')
-        self.document_builder_samples_branch = self.config.get('document_builder_samples_branch')
+        self.document_builder_samples_branch = (
+            self.config.get('document_builder_samples') or self.config.get('document_builder_samples_branch')
+        )
         self.full_report_path = self._get_full_report_path()
         self.report = BuilderReport(self.full_report_path)
+        self.missing_branches_report = BuilderReport(
+            join(dirname(self.full_report_path), f"{self.version}_missing_branches.csv")
+        )
+        self.branches: list = []
+
+    def set_branches(self, branches: list) -> None:
+        """
+        Keep the branches the repositories were cloned from for the Telegram message and write the replaced
+        ones (the configured branch does not exist) to the report.
+
+        :param branches: RepoBranch of every cloned repository
+        """
+        self.branches = list(branches)
+        self.missing_branches_report.write_missing_branches(version=self.version, branches=self.branches)
 
     @property
     def status_bar(self) -> bool | None:

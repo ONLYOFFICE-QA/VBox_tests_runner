@@ -21,7 +21,7 @@ from vboxwrapper import Vbox, VirtualMachine
 
 import tests.multiprocessing as multiprocess
 from frameworks import PackageURLChecker, VmManager, TestScheduler
-from frameworks.DepTests import DocBuilder
+from frameworks.DepTests import DocBuilder, branches_table
 from tests import (
     BuilderReportSender,
     BuilderTestData,
@@ -373,6 +373,8 @@ def builder_test(
             build_tools_branch=data.build_tools_branch,
             office_js_api_branch=data.office_js_api_branch,
         )
+        data.set_branches(builder.branches)
+        print(branches_table(data.branches, title=f"Builder tests {data.version}: repository branches"))
         builder.compress_dep_tests(delete=False)
         builder.compress_build_tools(delete=False)
         builder.compress_office_js_api(delete=False)
@@ -381,13 +383,16 @@ def builder_test(
         Dir.delete(builder.local_path.office_js_api_path)
 
         vms = [name] if name else data.vm_names
-        if num_processes > 1 and not name and len(vms) > 1:
-            data.status_bar = False
-            multiprocess.run(BuilderTests, data, num_processes, 10, headless)
-        else:
-            data.status_bar = True
-            for vm in vms:
-                BuilderTests(vm, data).run(headless=headless)
+        try:
+            if num_processes > 1 and not name and len(vms) > 1:
+                data.status_bar = False
+                multiprocess.run(BuilderTests, data, num_processes, 10, headless)
+            else:
+                data.status_bar = True
+                for vm in vms:
+                    BuilderTests(vm, data).run(headless=headless)
+        finally:
+            print(branches_table(data.branches, title=f"Builder tests {data.version} ran on branches"))
 
     data.report.get_full()
 

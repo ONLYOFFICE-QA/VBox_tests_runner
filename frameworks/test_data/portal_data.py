@@ -11,6 +11,7 @@ class PortalStatus:
 class TestStatus:
     not_exists_package: str = "PACKAGE_NOT_EXISTS"
     failed_create_vm: str = "FAILED_CREATE_VM"
+    not_exists_branch: str = "BRANCH_NOT_EXISTS"
     skipped_tuple: tuple = field(init=False)
 
     def __post_init__(self):
