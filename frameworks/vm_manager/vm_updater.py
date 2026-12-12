@@ -6,7 +6,7 @@ import re
 from typing import Optional
 import zipfile
 from host_tools import File
-from vboxwrapper import VirtualMachine
+from vboxwrapper import VboxApi, VirtualMachine, VirtualMachinException
 from ..s3 import S3Vbox
 from ..console import MyConsole
 
@@ -291,17 +291,65 @@ class VmUpdater:
     def unpack(self) -> None:
         """
         Unpack VM archive.
+
+        A VM registered from the old files is unregistered first: VirtualBox keeps the settings it was registered
+        with and writes them over the unpacked .vbox at the next save, e.g. when the VM is moved to its group folder.
         """
         if self.archive_path.is_file() and self.is_needs_update_on_host():
-            self._log(f"Unpacking VM [cyan]{self.vm.name}[/cyan] from [cyan]{self.archive_path}[/cyan] to [cyan]{self.vm_dir}[/cyan]", color='blue')
-            File.delete(str(self.vm_dir), stdout=False, stderr=False)
-            File.unpacking(str(self.archive_path), str(self.vm_dir), stdout=False)
-            self._fix_unpacking_duplication()
+            # the folder of the registered VM: once it is unregistered and its files are deleted,
+            # vm_dir falls back to the default folder
+            vm_dir = self.vm_dir
+            self._log(f"Unpacking VM [cyan]{self.vm.name}[/cyan] from [cyan]{self.archive_path}[/cyan] to [cyan]{vm_dir}[/cyan]", color='blue')
+            self._unregister_vm()
+            try:
+                File.delete(str(vm_dir), stdout=False, stderr=False)
+                File.unpacking(str(self.archive_path), str(vm_dir), stdout=False)
+                self._fix_unpacking_duplication()
+            except BaseException:
+                # nothing records this folder once the VM is unregistered: the next run unpacks into the default
+                # folder, and a partial tree left here would block its move into the group folder
+                self._log(f"Unpacking failed, removing the partial folder [cyan]{vm_dir}[/cyan]", color='red', level='ERROR')
+                File.delete(str(vm_dir), stdout=False, stderr=False)
+                raise
             self._register_vm()
             self._move_to_group_dir()
             self._log(f"Unpacked VM [cyan]{self.vm.name}[/cyan] to [cyan]{self.vm_dir}[/cyan]", color='green')
         else:
             self._log(f"Archive not found or already updated on host [cyan]{self.archive_path}[/cyan]", color='magenta')
+
+    def _unregister_vm(self) -> None:
+        """
+        Unregister the VM from VirtualBox when it is registered, keeping its files.
+
+        Its hard disks are closed as well: left open, VirtualBox moves them to its global media registry,
+        where they stay after the folder is deleted.
+
+        :raises VirtualMachinException: If the VM is running or VirtualBox refuses to unregister it
+        """
+        if not self.vm.is_registered():
+            return
+
+        if self.vm.power_status():
+            raise VirtualMachinException(
+                f"[red]|ERROR|{self.vm.name}| The VM is running, power it off before the update"
+            )
+
+        try:
+            # hard disks come back in an order they can be closed in: children before parents
+            hard_disks = self.vm.machine.unregister(VboxApi.constants().CleanupMode_DetachAllReturnHardDisksOnly)
+        except Exception as error:  # pylint: disable=broad-except -- COM and XPCOM raise their own types
+            raise VirtualMachinException(
+                f"[red]|ERROR|{self.vm.name}| Failed to unregister the VM before the update: {error}"
+            ) from error
+
+        for hard_disk in hard_disks or []:
+            try:
+                hard_disk.close()
+            except Exception as error:  # pylint: disable=broad-except -- the folder is deleted anyway
+                self._log(f"Could not close the disk {hard_disk.location}: {error}", color='yellow', level='WARNING')
+
+        self.vm.info.refresh()
+        self._log("Unregistered the VM to register it again from the unpacked files", color='yellow')
 
     def _register_vm(self) -> None:
         """

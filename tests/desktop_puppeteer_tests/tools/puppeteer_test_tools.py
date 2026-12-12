@@ -12,7 +12,7 @@ from frameworks.decorators import vm_data_created
 from frameworks.package_checker.check_packages import PackageURLChecker
 from frameworks.package_checker.report import CSVReport
 from frameworks.test_data import PortalData
-from frameworks.test_tools import TestTools, TestToolsWindows, TestToolsLinux
+from frameworks.test_tools import TestTools, VBoxGuestTestTools, SshTestTools
 
 from .puppeteer_paths import PuppeteerPaths, PuppeteerLocalPaths
 from .puppeteer_report import PuppeteerReport
@@ -231,5 +231,5 @@ class PuppeteerTestTools:
 
     def _get_test_tools(self) -> TestTools:
         if 'windows' in self.vm.os_type:
-            return TestToolsWindows(vm=self.vm, test_data=self.data)
-        return TestToolsLinux(vm=self.vm, test_data=self.data)
+            return VBoxGuestTestTools(vm=self.vm, test_data=self.data)
+        return SshTestTools(vm=self.vm, test_data=self.data)

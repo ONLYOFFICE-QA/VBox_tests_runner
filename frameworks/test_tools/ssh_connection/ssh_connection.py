@@ -45,7 +45,7 @@ class SSHConnection:
 
     def change_vm_service_dir_access(self, user_name: str):
         for cmd in [
-            f'sudo chown {user_name}:{user_name} {self.services_dir}',
+            f'sudo chown {user_name}: {self.services_dir}',
             f'sudo chmod u+w {self.services_dir}'
         ]:
             self.exec_cmd(cmd)
