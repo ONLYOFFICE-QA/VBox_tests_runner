@@ -69,7 +69,7 @@ class LinuxScriptDemon:
         :return: A list of shell commands to change the service directory permissions.
         """
         return [
-            f'sudo chown {self.user}:{self.user} {self.services_dir}',
+            f'sudo chown {self.user}: {self.services_dir}',
             f'sudo chmod u+w {self.services_dir}'
         ]
 
