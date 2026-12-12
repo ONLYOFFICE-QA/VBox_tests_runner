@@ -73,11 +73,34 @@ A project for running tests inside VirtualBox virtual machines.
 
 #### Network Configuration
 
-- **connect_type** _(optional)_:
-  Network connection type (e.g., `bridged`).
-- **adapter_name** _(required)_:
-  Name of the host network interface to
-  bridge with. Required for proper network connectivity.
+`network` is a list of the VM's network adapters:
+
+- **adapter_number** _(optional)_:
+  Number of the VM's network adapter, from 1 (default: `1`).
+- **connect_type** _(required)_:
+  Network connection type: `bridged`, `nat`, `hostonly` or `intnet`.
+- **adapter_name** _(optional)_:
+  Name of the host interface the adapter is attached to.
+  If it is empty, a `bridged` adapter keeps the VM's interface when it is up
+  (otherwise the first wired interface that is up), and a `hostonly`
+  adapter keeps the VM's host-only interface when it is up
+  (otherwise the first host-only interface that is up).
+
+`default` holds the settings of every VM, `vm_specific` overrides them by VM name;
+a VM's `network` replaces the default list as a whole.
+By default a VM uses NAT on adapter 1 and host-only on adapter 2:
+the host connects to it over SSH on its host-only address (`192.168.56.x`),
+which the DHCP of VirtualBox gives out, and the VM goes to the internet
+through NAT. With a bridged adapter, a VM could get a LAN address
+the host can't reach. The host needs a host-only interface with its
+DHCP server enabled (VirtualBox: File > Tools > Network Manager).
+Exceptions in `vm_specific`: Windows VMs use NAT only (they are reached
+through the Guest Additions); the arm64 VMs of the macOS host and `KUbuntu`
+stay bridged. `AlmaLinux9.9`, `CentOs9`, `Debian12` and `Debian13` stay
+bridged too, because their snapshots don't bring up both adapters by DHCP
+(the first three don't configure the second adapter,
+Debian12 leaves the NAT adapter without an address).
+`Ubuntu16` stays bridged as well.
 
 ---
 
@@ -164,6 +187,7 @@ uv run inv desktop-test --old -v 10.0.5.63
 | `--suite` | `-s` | puppeteer | Suite instead of the one of the config |
 | `--test-path` | `-e` | puppeteer | Path in `puppeteer/tests`, not a suite |
 | `--only-report` | `-o` | puppeteer | Only merge the VM reports and send them |
+| `--restore-snapshot-after` | `-f` | both | Restore the snapshot after tests |
 | `--old` | `-l` | old | Run the desktop_editor_testing tests |
 | `--detailed-telegram` | `-d` | old | Send screenshots to Telegram |
 | `--connect-portal` | `-c` | old | Send the report to the portal |
@@ -299,6 +323,9 @@ uv run inv builder-test
   Enables report upload to Report Portal.
 - `--telegram` or `-t` _(optional)_:
   Send the report to Telegram.
+- `--restore-snapshot-after` or `-r` _(optional)_:
+  Restore the VM snapshot after the tests too, as before them: the state the run
+  left and its disk image on the host are dropped.
 
 ---
 
