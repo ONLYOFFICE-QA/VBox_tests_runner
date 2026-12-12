@@ -21,6 +21,7 @@ from vboxwrapper import Vbox, VboxApi, VirtualMachine
 
 import tests.multiprocessing as multiprocess
 from frameworks import PackageURLChecker, VmManager, TestScheduler
+from frameworks.VboxMachine import GuestIp, VmConfig
 from frameworks.DepTests import DocBuilder
 from tests import (
     BuilderReportSender,
@@ -176,6 +177,7 @@ def desktop_test(
     only_portal: bool = False,
     open_retries: Optional[int] = None,
     retest: bool = False,
+    restore_snapshot_after: bool = False,
 ):
     """
     Run desktop tests and send reports.
@@ -196,6 +198,7 @@ def desktop_test(
     :param open_retries: Number of retries for opening application
     :param retest: Retest failed VMs
     :param only_portal: Only send to portal, do not run tests
+    :param restore_snapshot_after: Restore the VM snapshot after the tests too, as before them (frees the host disk)
     """
     num_processes = int(processes) if processes else 1
     names = _parse_names(name)
@@ -215,6 +218,7 @@ def desktop_test(
         flatpak=flatpak,
         open_retries=open_retries or 0,
         retest=retest,
+        restore_snapshot_after=restore_snapshot_after,
     )
 
     report = DesktopReport(report_path=data.full_report_path)
@@ -266,6 +270,7 @@ def desktop_pp_test(
     headless: bool = False,
     telegram: bool = False,
     only_report: bool = False,
+    restore_snapshot_after: bool = False,
 ):
     """
     Run Dep.Tests/puppeteer tests on DesktopEditors (run.py --host native) on VMs and collect the report.
@@ -279,6 +284,7 @@ def desktop_pp_test(
     :param headless: Run Linux VMs without a VirtualBox window (Windows VMs always show one)
     :param telegram: Send the report to Telegram
     :param only_report: Do not run tests, only merge the VM reports and send them
+    :param restore_snapshot_after: Restore the VM snapshot after the tests too, as before them (frees the host disk)
     """
     num_processes = int(processes) if processes else 1
     names = _parse_names(name)
@@ -289,6 +295,7 @@ def desktop_pp_test(
         suite=suite,
         test_path=test_path,
         telegram=telegram,
+        restore_snapshot_after=restore_snapshot_after,
     )
     if names:
         data.vm_names = names if isinstance(names, list) else [names]
@@ -345,6 +352,7 @@ def builder_test(
     connect_portal: bool = False,
     telegram: bool = False,
     only_portal: bool = False,
+    restore_snapshot_after: bool = False,
 ):
     """
     Run builder tests and send reports.
@@ -357,11 +365,13 @@ def builder_test(
     :param connect_portal: Send results to report portal
     :param telegram: Send results to Telegram
     :param only_portal: Only send to portal, do not run tests
+    :param restore_snapshot_after: Restore the VM snapshot after the tests too, as before them (frees the host disk)
     """
     num_processes = int(processes) if processes else 1
     data = BuilderTestData(
         version=version or Prompt.ask("[red]Please enter version"),
         config_path=join(getcwd(), "builder_tests_config.json"),
+        restore_snapshot_after=restore_snapshot_after,
     )
     report_path = data.full_report_path
 
@@ -416,8 +426,11 @@ def run_vm(c, name: str = "", headless=False):
     vm.run(headless=headless)
     vm.network.wait_up(status_bar=True)
     vm.wait_logged_user(status_bar=True)
+    # Net/0 of a NAT + host-only VM is NAT 10.0.2.15, the host reaches it on the host-only address
+    guest_ip = GuestIp(vm=vm, vm_config=VmConfig(vm_name=vm.name))
+    ip = guest_ip.wait_reachable() if guest_ip.hostonly else guest_ip.get()
     return print(
-        f"[green]ip: [red]{vm.network.get_ip()}[/]\nuser: [red]{vm.get_logged_user()}[/]"
+        f"[green]ip: [red]{ip}[/]\nuser: [red]{vm.get_logged_user()}[/]"
     )
 
 
