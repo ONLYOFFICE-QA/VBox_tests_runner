@@ -99,7 +99,8 @@ through the Guest Additions); the arm64 VMs of the macOS host and `KUbuntu`
 stay bridged. `AlmaLinux9.9`, `CentOs9`, `Debian12` and `Debian13` stay
 bridged too, because their snapshots don't bring up both adapters by DHCP
 (the first three don't configure the second adapter,
-Debian12 leaves the NAT adapter without an address). `Ubuntu16` stays bridged as well.
+Debian12 leaves the NAT adapter without an address).
+`Ubuntu16` stays bridged as well.
 
 ---
 
@@ -141,8 +142,8 @@ uv run inv desktop-test
 - `--telegram` or `-t` _(optional)_:
   Send the report to Telegram.
 - `--restore-snapshot-after` _(optional)_:
-  Restore the VM snapshot after the tests too, as before them: the state the run left and its disk image on the
-  host are dropped. Also for `desktop-pp-test` (`-r`).
+  Restore the VM snapshot after the tests too, as before them: the state the run
+  left and its disk image on the host are dropped. Also for `desktop-pp-test` (`-r`).
 
 ### Restoring the Test VMs
 
@@ -218,8 +219,8 @@ uv run inv builder-test
 - `--telegram` or `-t` _(optional)_:
   Send the report to Telegram.
 - `--restore-snapshot-after` or `-r` _(optional)_:
-  Restore the VM snapshot after the tests too, as before them: the state the run left and its disk image on the
-  host are dropped.
+  Restore the VM snapshot after the tests too, as before them: the state the run
+  left and its disk image on the host are dropped.
 
 ---
 
