@@ -97,15 +97,9 @@ class TestTools(ABC):
 
     def stop_vm(self):
         """
-        Stop the virtual machine. With data.restore_snapshot_after, restore its snapshot afterwards as at the start of
-        a test: the state the run left and its disk image on the host are dropped, not kept until the next run.
+        Stop the virtual machine.
         """
         self.vm.stop()
-        if self.data.restore_snapshot_after:
-            try:
-                self.vm.vm.snapshot.restore(name=self.data.snapshot_name)
-            except Exception as e:  # the next run restores it anyway; a failure here must not end the test's retries
-                print(f"[bold yellow]|WARNING|{self.vm_name}| Unable to restore the snapshot after the test: {e}")
 
     def is_vm_running(self) -> bool:
         """

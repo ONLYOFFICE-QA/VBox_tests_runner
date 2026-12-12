@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from abc import ABC, abstractmethod
 from os.path import isfile, join
 from host_tools import File
@@ -9,8 +9,6 @@ from .paths import LocalPaths
 
 @dataclass
 class TestData(ABC):
-    # kw_only: a field with a default may then come before the subclasses' fields without one (version, ...)
-    restore_snapshot_after: bool = field(default=False, kw_only=True)
 
     def __post_init__(self):
         self.local_paths = LocalPaths()

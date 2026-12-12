@@ -11,10 +11,7 @@ from .ssh_connection import SSHConnection, LinuxScriptDemon
 from frameworks.test_data import TestData
 
 
-class SshTestTools(TestTools):
-    """
-    Run tests on a guest via SSH/SFTP and a systemd helper service.
-    """
+class TestToolsLinux(TestTools):
 
     def __init__(self, vm: VboxMachine, test_data: TestData):
         super().__init__(vm=vm, test_data=test_data)

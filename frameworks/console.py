@@ -1,16 +1,8 @@
 # -*- coding: utf-8 -*-
-import sys
 import threading
 from rich import print as rprint
 from rich.console import Console
 from host_tools import singleton
-
-# Redirected to a file, stdout on Windows takes the ANSI code page (cp1251), and guest logs
-# (pip progress bars, ✅) then fail every Linux VM; this module is imported first by frameworks
-# in the runner and in its worker processes, so switch the streams to UTF-8 here.
-for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
-        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 
 """

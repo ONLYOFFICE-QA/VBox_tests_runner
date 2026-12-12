@@ -19,5 +19,3 @@ test.py
 **/node_modules/**/**/**/**/*
 /.vscode/
 /.venv/
-/vendor/**/build/
-/vendor/**/*.egg-info/
