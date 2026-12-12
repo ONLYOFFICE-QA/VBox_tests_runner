@@ -117,7 +117,8 @@ class CSVReport(Report):
 
         existing_df = self.df.copy()
         new_results_df = pd.DataFrame([asdict(r) for r in results])
-        updated_df = existing_df.set_index(self.keys).sort_index()
+        # object: an all-empty column reads as float64, and pandas 3 refuses to upcast it on update
+        updated_df = existing_df.set_index(self.keys).sort_index().astype(object)
         new_df = new_results_df.set_index(self.keys).sort_index()
 
         updated_df.update(new_df)
