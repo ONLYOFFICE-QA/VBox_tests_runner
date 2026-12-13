@@ -1709,8 +1709,8 @@ dependencies = [
 
 [[package]]
 name = "telegram"
-version = "2.0"
-source = { git = "https://github.com/l8556/TelegramApi.git?branch=master#e39131db2e24a58ee07dcabd06393661763ba223" }
+version = "3.0.0"
+source = { git = "https://github.com/l8556/TelegramApi.git?branch=master#73d5a79f6af38114500637cab4863e6bca890f7a" }
 dependencies = [
     { name = "requests" },
     { name = "rich" },
