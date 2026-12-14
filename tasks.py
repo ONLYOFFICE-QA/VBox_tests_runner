@@ -176,6 +176,7 @@ def desktop_test(
     only_portal: bool = False,
     open_retries: Optional[int] = None,
     retest: bool = False,
+    enterprise: bool = False,
 ):
     """
     Run desktop tests and send reports.
@@ -196,6 +197,7 @@ def desktop_test(
     :param open_retries: Number of retries for opening application
     :param retest: Retest failed VMs
     :param only_portal: Only send to portal, do not run tests
+    :param enterprise: Test the Enterprise packages (deb, rpm, exe) instead of the Community ones
     """
     num_processes = int(processes) if processes else 1
     names = _parse_names(name)
@@ -215,6 +217,7 @@ def desktop_test(
         flatpak=flatpak,
         open_retries=open_retries or 0,
         retest=retest,
+        enterprise=enterprise,
     )
 
     report = DesktopReport(report_path=data.full_report_path)

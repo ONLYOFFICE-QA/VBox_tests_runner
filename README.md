@@ -117,6 +117,11 @@ uv run inv desktop-test
   Enables report upload to Report Portal.
 - `--telegram` or `-t` _(optional)_:
   Send the report to Telegram.
+- `--enterprise` _(optional)_:
+  Test the Enterprise packages (deb, rpm and exe) instead of the Community
+  ones; not together with `--snap`, `--appimage` or `--flatpak`. Reports go to
+  `<version>_enterprise`. The VMs run the `--enterprise` option of
+  desktop_editor_testing (in its master since PR 62).
 
 ---
 

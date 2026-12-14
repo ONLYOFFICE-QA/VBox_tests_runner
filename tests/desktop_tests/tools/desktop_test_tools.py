@@ -72,15 +72,17 @@ class DesktopTestTools:
             print(f"[bold red]|ERROR|{self.vm.name}| Package name {self.package_name} with OS name {self.vm.os_name} is not found in packages_config.json")
             return True
 
+        category = self.data.package_category
         report_result = self.package_report.get_result(
             version=str(self.data.version),
             name=self.package_name,
-            category="desktop"
+            category=category
         )
 
         if not report_result:
-            result = self.package_checker.run(versions=self.data.version, names=[self.package_name], categories=["desktop"])
-            if not result[str(self.data.version)]["desktop"][self.package_name]['result']:
+            result = self.package_checker.run(versions=self.data.version, names=[self.package_name], categories=[category])
+            # no template for this name (no Enterprise package for Windows Vista) also means no package
+            if not result.get(str(self.data.version), {}).get(category, {}).get(self.package_name, {}).get('result'):
                 self.handle_package_not_exists()
                 return False
         return True
