@@ -342,6 +342,8 @@ class PackageURLChecker:
 
         if updated_results:
             report.update_results(updated_results)
+            # update_results changes existing rows only; rows of a new template (category or name) are appended here
+            report.write_results(updated_results)
             if stdout:
                 print(f"[green]Report updated with {len(updated_results)} package status changes[/green]")
 
