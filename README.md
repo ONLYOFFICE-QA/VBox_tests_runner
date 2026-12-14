@@ -144,6 +144,11 @@ uv run inv desktop-test
 - `--restore-snapshot-after` _(optional)_:
   Restore the VM snapshot after the tests too, as before them: the state the run
   left and its disk image on the host are dropped. Also for `desktop-pp-test` (`-r`).
+- `--enterprise` _(optional)_:
+  Test the Enterprise packages (deb, rpm and exe) instead of the Community
+  ones; not together with `--snap`, `--appimage` or `--flatpak`. Reports go to
+  `<version>_enterprise`. The VMs run the `--enterprise` option of
+  desktop_editor_testing (in its master since PR 62).
 
 ### Restoring the Test VMs
 

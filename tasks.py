@@ -178,6 +178,7 @@ def desktop_test(
     open_retries: Optional[int] = None,
     retest: bool = False,
     restore_snapshot_after: bool = False,
+    enterprise: bool = False,
 ):
     """
     Run desktop tests and send reports.
@@ -199,6 +200,7 @@ def desktop_test(
     :param retest: Retest failed VMs
     :param only_portal: Only send to portal, do not run tests
     :param restore_snapshot_after: Restore the VM snapshot after the tests too, as before them (frees the host disk)
+    :param enterprise: Test the Enterprise packages (deb, rpm, exe) instead of the Community ones
     """
     num_processes = int(processes) if processes else 1
     names = _parse_names(name)
@@ -219,6 +221,7 @@ def desktop_test(
         open_retries=open_retries or 0,
         retest=retest,
         restore_snapshot_after=restore_snapshot_after,
+        enterprise=enterprise,
     )
 
     report = DesktopReport(report_path=data.full_report_path)
