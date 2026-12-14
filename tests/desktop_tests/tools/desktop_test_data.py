@@ -27,6 +27,7 @@ class DesktopTestData(TestData):
     flatpak: bool = False
     open_retries: int = None
     retest: bool = False
+    enterprise: bool = False
 
     desktop_testing_url: str = field(init=False)
     branch: str = field(init=False)
@@ -85,11 +86,21 @@ class DesktopTestData(TestData):
         if self.flatpak:
             return "FlatPak"
 
+        if self.enterprise:
+            return "Enterprise Packages"
+
         return "Default Packages"
+
+    @property
+    def package_category(self) -> str:
+        """Category of the package URL templates (package_checker/config/templates.json)."""
+        return "desktop_enterprise" if self.enterprise else "desktop"
 
     def _check_package_options(self):
         if sum([self.snap, self.appimage, self.flatpak]) > 1:
             raise ValueError("Only one option from snap, appimage, flatpak should be enabled..")
+        if self.enterprise and any([self.snap, self.appimage, self.flatpak]):
+            raise ValueError("Enterprise packages exist only as deb, rpm and exe, not snap, appimage or flatpak.")
 
     def _get_report_dir(self) -> str:
         dir_name = (
@@ -97,6 +108,7 @@ class DesktopTestData(TestData):
             f"{'_snap' if self.snap else ''}"
             f"{'_appimage' if self.appimage else ''}"
             f"{'_flatpak' if self.flatpak else ''}"
+            f"{'_enterprise' if self.enterprise else ''}"
         )
         return join(getcwd(), 'reports', f"{self.title}_desktop_tests", dir_name)
 

@@ -72,6 +72,7 @@ class RunScript:
                 "--snap" if self.data.snap else '',
                 "--appimage" if self.data.appimage else '',
                 "--flatpak" if self.data.flatpak else '',
+                "--enterprise" if self.data.enterprise else '',
                 f"--open-retries {self.data.open_retries}" if self.data.open_retries else ''
             ]
 
