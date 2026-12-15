@@ -3,10 +3,13 @@ from datetime import datetime
 from os.path import isfile
 from pathlib import Path
 import re
+from subprocess import CompletedProcess
+from threading import Lock
 from typing import Optional
 import zipfile
 from host_tools import File
-from vboxwrapper import VirtualMachine
+from vboxwrapper import VirtualMachine, VirtualMachinException
+from vboxwrapper.commands import Commands
 from ..s3 import S3Vbox
 from ..console import MyConsole
 
@@ -26,6 +29,9 @@ class VmUpdater:
     vm_uuid_key = 'uuid'
     vm_date_key = 'created'
     required_snapshot_params = [vm_uuid_key, vm_date_key]
+    _cmd = Commands()
+    # the updates run in threads: a disk that one closes would break the list of disks another one reads
+    _registry_lock = Lock()
 
     def __init__(self, vm_name: str, s3: S3Vbox, ignore_date: bool = False):
         """
@@ -291,34 +297,127 @@ class VmUpdater:
     def unpack(self) -> None:
         """
         Unpack VM archive.
+
+        A VM registered from the old files is unregistered first: VirtualBox keeps the settings it was registered
+        with and writes them over the unpacked .vbox at the next save, e.g. when the VM is moved to its group folder.
         """
         if self.archive_path.is_file() and self.is_needs_update_on_host():
-            self._log(f"Unpacking VM [cyan]{self.vm.name}[/cyan] from [cyan]{self.archive_path}[/cyan] to [cyan]{self.vm_dir}[/cyan]", color='blue')
-            File.delete(str(self.vm_dir), stdout=False, stderr=False)
-            File.unpacking(str(self.archive_path), str(self.vm_dir), stdout=False)
-            self._fix_unpacking_duplication()
-            self._register_vm()
+            # the folder of the registered VM: once it is unregistered and its files are deleted,
+            # vm_dir falls back to the default folder
+            vm_dir = self.vm_dir
+            self._log(f"Unpacking VM [cyan]{self.vm.name}[/cyan] from [cyan]{self.archive_path}[/cyan] to [cyan]{vm_dir}[/cyan]", color='blue')
+            with self._registry_lock:
+                self._unregister_vm()
+            try:
+                File.delete(str(vm_dir), stdout=False, stderr=False)
+                File.unpacking(str(self.archive_path), str(vm_dir), stdout=False)
+                self._fix_unpacking_duplication()
+                self._register_vm()
+            except BaseException:
+                # nothing records this folder once the VM is unregistered: the next run unpacks into the default
+                # folder, and a tree left here would block its move into the group folder
+                self._log(f"Update failed, removing the folder [cyan]{vm_dir}[/cyan]", color='red', level='ERROR')
+                File.delete(str(vm_dir), stdout=False, stderr=False)
+                raise
             self._move_to_group_dir()
             self._log(f"Unpacked VM [cyan]{self.vm.name}[/cyan] to [cyan]{self.vm_dir}[/cyan]", color='green')
         else:
             self._log(f"Archive not found or already updated on host [cyan]{self.archive_path}[/cyan]", color='magenta')
 
+    def _unregister_vm(self) -> None:
+        """
+        Unregister the VM from VirtualBox when it is registered, keeping its files.
+
+        :raises VirtualMachinException: If the VM is running or VirtualBox refuses to unregister it
+        """
+        if not self._is_registered():
+            self._close_left_disks()
+            return
+
+        if self.vm.power_status():
+            raise VirtualMachinException(
+                f"[red]|ERROR|{self.vm.name}| The VM is running, power it off before the update"
+            )
+
+        result = self._vboxmanage(f'unregistervm "{self.vm.name}"')
+        if result.returncode != 0:
+            raise VirtualMachinException(
+                f"[red]|ERROR|{self.vm.name}| Failed to unregister the VM before the update: {result.stderr}"
+            )
+
+        self._close_left_disks()
+        self._log("Unregistered the VM to register it again from the unpacked files", color='yellow')
+
+    def _close_left_disks(self) -> None:
+        """
+        Close the disks of the unregistered VM that VirtualBox still knows.
+
+        It keeps a disk that has children, e.g. the ones earlier updates left there, and does not register the VM
+        from another folder then. Only the records are removed, not the files. VirtualBox refuses to close a disk
+        another VM uses.
+        """
+        disks = self._get_registered_disks()
+
+        def close(uuid: str) -> None:
+            for child in [child for child, (parent, _) in disks.items() if parent == uuid]:
+                close(child)
+            _, location = disks.pop(uuid)
+            result = self._vboxmanage(f'closemedium disk {uuid}')
+            if result.returncode == 0:
+                self._log(f"Closed the disk left in VirtualBox [cyan]{location}[/cyan]", color='yellow')
+            else:
+                self._log(f"Could not close the disk {location}: {result.stderr}", color='yellow', level='WARNING')
+
+        for uuid, (_, location) in list(disks.items()):
+            if uuid in disks and self.vm.name in Path(location).parts:
+                close(uuid)
+
+    def _get_registered_disks(self) -> dict:
+        """
+        Get the hard disks of the media registry of VirtualBox.
+        :return: {uuid: (parent uuid or 'base', location)}
+        """
+        return {
+            uuid: (parent, location)
+            for uuid, parent, location in re.findall(
+                r"^UUID:\s+(\S+)\nParent UUID:\s+(\S+)\n(?:.+\n)*?Location:\s+(.+)$",
+                self._vboxmanage('list hdds').stdout,
+                re.MULTILINE
+            )
+        }
+
+    def _is_registered(self) -> bool:
+        """
+        Check if the VM is registered in VirtualBox by its exact name.
+
+        vm.is_registered() takes a part of a name too: Windows10 while only Windows10_x32 is registered.
+        """
+        result = self._vboxmanage('list vms')
+        if result.returncode != 0:
+            raise VirtualMachinException(f"[red]|ERROR|{self.vm.name}| Failed to list the VMs: {result.stderr}")
+        return f'"{self.vm.name}" {{' in result.stdout
+
+    def _vboxmanage(self, command: str) -> CompletedProcess:
+        """
+        Run a VBoxManage command without printing its output.
+        """
+        return self._cmd.run(f'{self._cmd.vboxmanage} {command}', stdout=False, stderr=False)
+
     def _register_vm(self) -> None:
         """
         Register VM in VirtualBox.
-        """
-        if self.vm.is_registered():
-            self._log(f"VM [cyan]{self.vm.name}[/cyan] is already registered", color='green')
-            self._remove_useless_dvd_images()
-            return
 
+        :raises VirtualMachinException: If there is no .vbox file or VirtualBox refuses to register it
+        """
         vbox_file = self._find_vbox_file()
         if not (vbox_file and vbox_file.is_file()):
-            self._log(f"VBox file not found on path: [cyan]{self.vm_dir}[/cyan]", color='red')
-            return
+            raise VirtualMachinException(f"[red]|ERROR|{self.vm.name}| VBox file not found on path: {self.vm_dir}")
 
         self._remove_useless_dvd_images(config_path=str(vbox_file))
-        self.vm.register(str(vbox_file))
+        # not vm.register(): it does nothing when a VM with a similar name is registered, see _is_registered
+        result = self._vboxmanage(f'registervm "{vbox_file}"')
+        if result.returncode != 0:
+            raise VirtualMachinException(f"[red]|ERROR|{self.vm.name}| Failed to register {vbox_file}: {result.stderr}")
 
     def _move_to_group_dir(self) -> None:
         """

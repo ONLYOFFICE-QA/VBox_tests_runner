@@ -593,9 +593,7 @@ def update_vm_on_host(c, names: Union[str, List[str]] = None, cores: Optional[in
     :param names: VM names
     :param cores: Number of CPU cores to use
     """
-    updated_vm = VmManager().update_vm_on_host(vm_names=_parse_names(names), cores=cores)
-    if updated_vm:
-        reset_vbox(c, soft=True)
+    VmManager().update_vm_on_host(vm_names=_parse_names(names), cores=cores)
 
 
 @task
