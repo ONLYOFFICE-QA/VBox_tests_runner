@@ -28,7 +28,7 @@ class TestDesktopTestFlags:
             'version': ['v'], 'name': ['n'], 'processes': ['p'], 'telegram': ['t'], 'headless': ['h'],
             'package': ['a'], 'suite': ['s'], 'test_path': ['e'], 'only_report': ['o'], 'old': ['l'],
             'detailed_telegram': ['d'], 'connect_portal': ['c'], 'only_portal': ['y'], 'update_from_version': ['u'],
-            'custom_config': ['m'], 'retest': ['r'],
+            'custom_config': ['m'], 'retest': ['r'], 'restore_snapshot_after': ['f'],
         }  # open_retries is left with no letter: long flag only
 
     def test_desktop_pp_test_is_an_alias(self):

@@ -19,6 +19,7 @@
 - [Report Portal Connection](#report-portal-connection)
 - [Downloading Virtual Machines](#downloading-virtual-machines)
 - [Package URL Checker](#package-url-checker)
+- [Logs](#logs)
 
 ---
 
@@ -423,3 +424,16 @@ uv run inv check-package --version 9.0.0.123
 
 `--name` or `-n` _(optional)_:
 Specifies a particular category to check (e.g. core, builder, desktop).
+
+## Logs
+
+The logs of the tests are in `reports/logs`:
+
+- `<test>_<vm>_<time>.log`: everything the runner prints during the test of a VM,
+  with the time and the level; warnings and errors with their traceback.
+- `<vm>_<time>_guest.log`: the whole output of the test script on the VM (Windows
+  VMs and the conversion tests; other Linux VMs have it in the log above).
+- `<vm>_<time>_output.log`: the output of the conversion tests run on the host.
+
+Old logs are deleted when a new one is created: at most the last 10 logs of each
+kind are kept, for 14 days (`KEEP_LOGS` and `KEEP_DAYS` in `frameworks/logs.py`).

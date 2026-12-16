@@ -75,6 +75,6 @@ def run_on_vms(
     data.status_bar = True
     for vm in Vbox().check_vm_names(data.vm_names):
         try:
-            test_class(vm, data).run(headless=headless)
+            multiprocess.run_test(test_class, vm, data, headless)
         except Exception as e:
             print(f"[red]|ERROR|{vm}| {e}")
