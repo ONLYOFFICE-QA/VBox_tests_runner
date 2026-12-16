@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
 import time
-from os import makedirs
-from os.path import join
 from subprocess import CompletedProcess
 from typing import Optional
 
@@ -9,9 +7,8 @@ from vboxwrapper import FileUtils, VirtualMachine
 from rich import print
 from rich.console import Console
 
-from frameworks.diagnostics import diagnostics
+from frameworks.logs import logger, new_log_path
 from frameworks.test_data import Paths
-from frameworks.test_data.paths import LocalPaths
 
 
 class VboxUtilsWindows:
@@ -52,7 +49,6 @@ class VboxUtilsWindows:
         :param interval: Pause between the attempts in seconds.
         :return: True when the guest answered, False when the time ran out.
         """
-        diag = diagnostics()
         deadline = time.monotonic() + timeout
         attempt = 0
 
@@ -60,11 +56,10 @@ class VboxUtilsWindows:
             attempt += 1
             out = self._run_cmd(self._ready_probe, status_bar=False, stdout=False, stderr=False)
             if out.returncode == 0:
-                diag.log(f'guest execution service ready after {attempt} attempt(s)')
                 return True
 
             if time.monotonic() >= deadline:
-                diag.warning(f'guest execution service not ready after {timeout}s: {out.stderr}')
+                logger.warning(f"{self.file.vm.name}| The last answer of the guest: {out.stderr}")
                 print(
                     f"[bold yellow]|WARNING|{self.file.vm.name}| The guest execution service is "
                     f"not ready after {timeout}s, continuing anyway"
@@ -78,16 +73,12 @@ class VboxUtilsWindows:
             time.sleep(interval)
 
     def run_script_on_vm(self, status_bar: bool, try_num: int = 10, interval: int = 3):
-        diag = diagnostics()
         server_info = f"{self.file.vm.name}|{self.file.vm.network.get_ip()}"
         line = f"{'-' * 90}"
         print(f"[bold cyan]{line}\n|INFO|{server_info}| Waiting for execution script on VM\n{line}")
 
-        attempt = 0
         while try_num > 0:
-            attempt += 1
-            with diag.phase(f"guest_script_attempt_{attempt}"):
-                out = self._run_cmd(self._get_run_script_cmd(), status_bar=status_bar, stdout=status_bar)
+            out = self._run_cmd(self._get_run_script_cmd(), status_bar=status_bar, stdout=status_bar)
 
             if out.returncode == 0 or not self._is_retryable_error(out.stderr):
                 break
@@ -96,9 +87,7 @@ class VboxUtilsWindows:
             time.sleep(interval)
             try_num -= 1
 
-        diag.log_tail(f"guest script log of {self.file.vm.name}", out.stdout)
-        with diag.phase("print_guest_script_log"):
-            self._show_script_log(out)
+        self._show_script_log(out)
 
     def _show_script_log(self, out: CompletedProcess) -> None:
         """
@@ -110,7 +99,7 @@ class VboxUtilsWindows:
         :param out: Result of the script run on the guest.
         """
         line = f"{'-' * 90}"
-        log_path = self._save_script_log(out.stdout)
+        log_path = self._save_script_log('\n'.join(filter(None, (out.stdout, out.stderr))))
         lines = (out.stdout or '').splitlines()
         shown = lines[-self._log_console_lines:]
         counter = f" (last {len(shown)} of {len(lines)} lines)" if len(shown) < len(lines) else ""
@@ -125,21 +114,16 @@ class VboxUtilsWindows:
             footer += f"\n Full log: {log_path}"
         print(f"{footer}\n{line}")
 
-    def _save_script_log(self, stdout: str) -> str | None:
+    def _save_script_log(self, output: str) -> str | None:
         """
-        Write the whole log of the script to a file next to the reports.
-        :param stdout: Output collected from the guest.
+        Write the whole log of the script to a file next to the logs of the runs.
+        :param output: Output and errors collected from the guest.
         :return: Path of the log file, None when it could not be written.
         """
         try:
-            directory = join(LocalPaths.reports_dir, 'guest_logs')
-            makedirs(directory, exist_ok=True)
-            log_path = join(
-                directory,
-                f"{self.file.vm.name}_{time.strftime('%Y%m%d_%H%M%S')}.log"
-            )
+            log_path = new_log_path(self.file.vm.name, '_guest')
             with open(log_path, 'w', encoding='utf-8', errors='replace') as log_file:
-                log_file.write(stdout or '')
+                log_file.write(output)
             return log_path
         except OSError as error:
             print(f"[bold yellow]|WARNING|{self.file.vm.name}| Unable to save the script log: {error}")

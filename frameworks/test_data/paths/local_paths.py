@@ -14,6 +14,7 @@ class LocalPaths:
         TMP_DIR (Path): Path to the temporary directory 'tmp' inside the project directory.
         KNOWN_HOSTS (Path): Path to the known_hosts file in the .ssh folder.
         PROXY_CONFIG (Path): Path to the proxy.json file in the .telegram folder.
+        LOGS_DIR (Path): Path to the logs of the test runs, see frameworks/logs.py.
     """
 
     project_dir: str = str(Path.cwd())
@@ -24,3 +25,4 @@ class LocalPaths:
     proxy_config: Path = join(tg_dir, 'proxy.json')
     github_token: Path = join(home_dir, '.github', 'token')
     reports_dir: Path = join(project_dir, 'reports')
+    logs_dir: Path = join(reports_dir, 'logs')

@@ -86,7 +86,7 @@ def conversion_test(
     test_data.status_bar = True
 
     for vm_name in test_data.vm_names if not name else [name]:
-        ConversionTests(vm_name=vm_name, test_data=test_data).run(headless=headless)
+        multiprocess.run_test(ConversionTests, vm_name, test_data, headless)
 
 
 @task
@@ -238,7 +238,7 @@ def desktop_test(
         else:
             data.status_bar = True
             for vm in Vbox().check_vm_names(names if isinstance(names, list) else [names] if names else data.vm_names):
-                DesktopTest(vm, data).run(headless=headless)
+                multiprocess.run_test(DesktopTest, vm, data, headless)
 
         report.get_full(data.version)
 
@@ -323,7 +323,7 @@ def desktop_pp_test(
             data.status_bar = True
             for vm in data.vm_names:
                 try:
-                    DesktopPuppeteerTest(vm, data).run(headless=headless)
+                    multiprocess.run_test(DesktopPuppeteerTest, vm, data, headless)
                 except Exception as e:
                     print(f"[red]|ERROR|{vm}| {e}")
 
@@ -400,7 +400,7 @@ def builder_test(
         else:
             data.status_bar = True
             for vm in vms:
-                BuilderTests(vm, data).run(headless=headless)
+                multiprocess.run_test(BuilderTests, vm, data, headless)
 
     data.report.get_full()
 
