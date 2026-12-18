@@ -3,7 +3,7 @@ from os.path import isfile, join
 from host_tools import HostInfo
 import subprocess
 
-from host_tools.utils import File, Git
+from host_tools.utils import File
 from frameworks.VersionHandler import VersionHandler
 
 from .dep_test import DepTests
@@ -27,6 +27,8 @@ class DocBuilder(DepTests):
     ) -> None:
         """
         Clone all repositories required for builder tests and prepare config.
+        A configured branch the repository does not have is replaced by the default branch, ``branches``
+        lists what was cloned.
 
         :param dep_test_branch: Branch of the Dep.Tests repository
         :param builder_samples_branch: Branch of the document-builder-samples repository
@@ -45,7 +47,7 @@ class DocBuilder(DepTests):
 
         :param branch: Git branch to clone
         """
-        Git.clone(self.document_builder_samples_repo, branch=branch, path=self.local_path.document_builder_samples)
+        self._clone(self.document_builder_samples_repo, self.local_path.document_builder_samples, branch)
 
     def clone_build_tools(self, branch: str = None) -> None:
         """
@@ -53,7 +55,7 @@ class DocBuilder(DepTests):
 
         :param branch: Git branch to clone
         """
-        Git.clone(self.build_tools_repo, branch=branch, path=self.local_path.build_tools_path)
+        self._clone(self.build_tools_repo, self.local_path.build_tools_path, branch)
         if HostInfo().is_mac and HostInfo().is_arm:
             if self.get_chip_brand() == "Apple M4 Pro":
                 self._patch_update_script_extract()
@@ -94,11 +96,30 @@ class DocBuilder(DepTests):
 
     def clone_office_js_api(self, branch: str = None) -> None:
         """
-        Clone office-js-api repository.
+        Clone office-js-api repository: on the configured branch if the repository has it, else on the branch
+        of the tested version (``hotfix/v10.0.5``, then ``release/v10.0.5``), else on master.
 
-        :param branch: Git branch to clone
+        :param branch: Git branch from the config
         """
-        Git.clone(self.office_js_api_repo, branch=branch, path=self.local_path.office_js_api_path)
+        self._clone(
+            self.office_js_api_repo,
+            self.local_path.office_js_api_path,
+            branch,
+            version_branches=self.get_version_branches(),
+        )
+
+    def get_version_branches(self) -> list[str]:
+        """
+        Branches named after the tested version, most likely first: for 10.0.5.x ``hotfix/v10.0.5`` and
+        ``release/v10.0.5``, for 10.1.0.x ``release/v10.1.0`` and ``hotfix/v10.1.0``, for 99.99.99.x ``develop``.
+
+        :return: Branch names
+        """
+        branch = self.version.get_branch()
+        if branch not in ('hotfix', 'release'):
+            return [branch]
+        other = 'release' if branch == 'hotfix' else 'hotfix'
+        return [f"{name}/v{self.version.without_build}" for name in (branch, other)]
 
     def compress_build_tools(self, delete: bool = True) -> None:
         """
