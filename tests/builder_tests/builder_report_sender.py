@@ -10,6 +10,7 @@ from frameworks import Report
 from frameworks.test_data import PortalData
 from tests.builder_tests.builder_test_data import BuilderTestData
 from .builder_portal_manager import BuilderPortalManager
+from .builder_report import BuilderReport
 
 
 class BuilderReportSender:
@@ -125,11 +126,13 @@ class BuilderReportSender:
 
         :return: Caption string
         """
-        total_tests = len(self.df) if self.df is not None and not self.df.empty else 0
+        tests_df = self._without_branch_rows(self.df)
+        tests_errors_df = self._without_branch_rows(errors_only_df)
+        total_tests = len(tests_df) if tests_df is not None and not tests_df.empty else 0
         package_not_exists_os = self._get_os_list_by_status(self.portal_data.test_status.not_exists_package)
         failed_create_vm_os = self._get_os_list_by_status(self.portal_data.test_status.failed_create_vm)
 
-        result_status = "All tests passed" if errors_only_df is None or errors_only_df.empty else "Some tests have errors"
+        result_status = "All tests passed" if tests_errors_df is None or tests_errors_df.empty else "Some tests have errors"
         caption_parts = [
             f"Builder tests completed on version: `{self.version}`\n\n",
             f"Runned on: `{HostInfo().os}`\n",
@@ -142,9 +145,40 @@ class BuilderReportSender:
         if failed_create_vm_os:
             caption_parts.append(f"Failed to create VM for OS: `{', '.join(failed_create_vm_os)}`\n\n")
 
+        caption_parts.append(self.get_branches_caption())
         caption_parts.append(f"Total tests: `{total_tests}`")
 
         return ''.join(caption_parts)
+
+    def get_branches_caption(self) -> str:
+        """
+        Branches the tested repositories were cloned from. A branch found by the tested version is marked so,
+        a configured branch the repository does not have is named after the one used instead.
+
+        :return: Caption part, empty when the repositories were not cloned in this run
+        """
+        if not self.data.branches:
+            return ''
+
+        lines = [
+            f"`{branch.repo}`: `{branch.used}`"
+            + (" (by version)" if branch.by_version else '')
+            + (f" ⚠️ config branch `{branch.requested}` not found" if branch.missing else '')
+            for branch in self.data.branches
+        ]
+        return "Branches:\n" + '\n'.join(lines) + '\n\n'
+
+    @staticmethod
+    def _without_branch_rows(df: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
+        """
+        Drop the rows about replaced branches (BuilderReport.write_missing_branches): they are not tests.
+
+        :param df: Report rows
+        :return: Rows of tests
+        """
+        if df is None or 'Builder_samples' not in df.columns:
+            return df
+        return df[df['Builder_samples'] != BuilderReport.branch_check]
 
     def to_report_portal(self, project_name: str) -> None:
         """
