@@ -4,7 +4,8 @@ from os.path import isdir, join
 import pytest
 from rich.console import Console
 
-from frameworks.DepTests import DepTests, DocBuilder, GitRepo, RepoBranch, branches_table
+from frameworks.DepTests import DepTests, DocBuilder
+from frameworks.git import GitRepo, RepoBranch, branches_table
 
 
 def git(*args: str) -> str:

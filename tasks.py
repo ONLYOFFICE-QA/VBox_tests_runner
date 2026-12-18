@@ -21,7 +21,8 @@ from vboxwrapper import Vbox, VirtualMachine
 
 import tests.multiprocessing as multiprocess
 from frameworks import PackageURLChecker, VmManager, TestScheduler
-from frameworks.DepTests import DocBuilder, branches_table
+from frameworks.DepTests import DocBuilder
+from frameworks.git import branches_table
 from tests import (
     BuilderReportSender,
     BuilderTestData,

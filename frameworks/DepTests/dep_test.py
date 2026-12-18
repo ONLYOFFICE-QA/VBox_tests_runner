@@ -7,7 +7,7 @@ from host_tools import File
 
 from tests.builder_tests.builder_paths import BuilderLocalPaths
 
-from .repo_branch import GitRepo, RepoBranch
+from frameworks.git import GitRepo, RepoBranch
 
 
 class DepTests:

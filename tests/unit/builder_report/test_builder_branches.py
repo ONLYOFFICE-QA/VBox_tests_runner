@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from frameworks import Report
-from frameworks.DepTests import RepoBranch
+from frameworks.git import RepoBranch
 from frameworks.test_data import LocalPaths
 from tests.builder_tests.builder_report import BuilderReport
 from tests.builder_tests.builder_report_sender import BuilderReportSender
