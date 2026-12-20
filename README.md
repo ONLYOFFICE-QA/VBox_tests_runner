@@ -151,22 +151,22 @@ uv run inv desktop-test --old -v 10.0.5.63
 ### Desktop-test Flags
 
 | Flag | Short | Tests | What it does |
-|---|---|---|---|
-| `--version` | `-v` | both | DesktopEditors build, e.g. `10.0.5.63` (required) |
+| --- | --- | --- | --- |
+| `--version` | `-v` | both | Build, e.g. `10.0.5.63` (required) |
 | `--name` | `-n` | both | One VM or a list like `"['Windows10','Ubuntu22']"` |
 | `--processes` | `-p` | both | VMs at once (default: `1`) |
-| `--telegram` | `-t` | both | Send the report to Telegram (`--old`: not with `--name`) |
+| `--telegram` | `-t` | both | Report to Telegram; `--old`: not with `--name` |
 | `--headless` | `-h` | both | Linux VMs without a VirtualBox window |
 | `--package` | `-a` | both | Package to test, see below |
 | `--suite` | `-s` | puppeteer | Suite instead of the one of the config |
-| `--test-path` | `-e` | puppeteer | One test file or folder of `puppeteer/tests` instead of a suite |
+| `--test-path` | `-e` | puppeteer | Path in `puppeteer/tests`, not a suite |
 | `--only-report` | `-o` | puppeteer | Only merge the VM reports and send them |
 | `--old` | `-l` | old | Run the desktop_editor_testing tests |
 | `--detailed-telegram` | `-d` | old | Send screenshots to Telegram |
-| `--connect-portal` | `-c` | old | Send the report to Report Portal |
-| `--only-portal` | `-y` | old | Only send the existing report to Report Portal |
+| `--connect-portal` | `-c` | old | Send the report to the portal |
+| `--only-portal` | `-y` | old | Only send the existing report to the portal |
 | `--update-from-version` | `-u` | old | Version to update from |
-| `--custom-config` | `-m` | old | Read `custom_config.json` and upload it to the VMs |
+| `--custom-config` | `-m` | old | Use and upload `custom_config.json` |
 | `--retest` | `-r` | old | Run again the VMs with errors in the report |
 | `--open-retries` | | old | Retries of opening the app |
 
