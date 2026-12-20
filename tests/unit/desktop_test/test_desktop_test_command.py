@@ -1,4 +1,4 @@
-from os.path import join
+from pathlib import Path
 
 import pytest
 from invoke import Exit
@@ -7,8 +7,8 @@ import tasks
 from frameworks.test_scheduler.config import SchedulerConfig
 from tests import DesktopTestData, PuppeteerTestData
 
-REPO = join(__file__, '..', '..', '..', '..')
-CONFIG = join(REPO, 'desktop_tests_config.json')
+REPO = Path(__file__).resolve().parents[3]
+CONFIG = str(REPO / 'desktop_tests_config.json')
 
 
 def _check(old=False, package=None, **flags):
@@ -66,7 +66,7 @@ class TestOneConfig:
         assert old.vm_names == puppeteer.vm_names and puppeteer.vm_names
 
     def test_scheduler_commands_use_desktop_test(self):
-        commands = SchedulerConfig._load_config(join(REPO, 'scheduler_config.json')).commands
+        commands = SchedulerConfig._load_config(str(REPO / 'scheduler_config.json')).commands
         assert commands.desktop_run_cmd.startswith('uv run inv desktop-test --old ')
         assert commands.desktop_pp_run_cmd.startswith('uv run inv desktop-test ')
         assert '--old' not in commands.desktop_pp_run_cmd

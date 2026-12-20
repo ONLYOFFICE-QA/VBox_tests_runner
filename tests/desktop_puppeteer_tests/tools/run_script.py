@@ -209,8 +209,10 @@ class RunScript:
         """
         Install the uploaded installer and check that the tested build is installed where the config says, so run.py
         never runs another build. A failed step stops with an ``|ERROR|`` line (PowerShell: throws).
-        Linux: dpkg or rpm, strict about dependencies (the VM snapshot has them); the version is read from the
-        package database, since starting the app here would leave it running without the debug port run.py needs.
+        Linux: dpkg or rpm, strict about dependencies: the VM snapshot must have them (on 2026-12-20 most deb
+        snapshots still lack some, e.g. fonts-crosextra-carlito, gstreamer1.0-plugins-ugly). The version is read
+        from the package database, since starting the app here would leave it running without the debug port
+        run.py needs.
         Windows: the Inno setup in its silent mode that shows no message box (a box would hang the run), its exit
         code, the file version of DesktopEditors.exe and PackageEdition of the registry; an app it left running is
         stopped.

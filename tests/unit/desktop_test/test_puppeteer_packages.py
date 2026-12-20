@@ -4,7 +4,6 @@ import shutil
 import subprocess
 import sys
 from io import BytesIO
-from os.path import join
 from pathlib import Path
 
 import pytest
