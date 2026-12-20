@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from os.path import splitext
 from tempfile import gettempdir
+from typing import Optional
 
 from host_tools import File
 
@@ -15,6 +16,10 @@ class RunScript:
     and runs the tests on the Desktop Editors app (``run.py --host native``). run.py downloads the tested build
     (``nativeOptions.version``) and runs ``npm install`` itself, so the VM needs Node.js with npm and internet access.
 
+    With a package (``package_file``, the installer uploaded next to the script), the script installs it first
+    (``get_install_commands``) and run.py runs the installed app from ``nativeOptions.appDir`` instead of
+    downloading the build.
+
     The setup steps stop the script on the first error. Whatever run.py ends with, ``puppeteer/out`` (with the
     run.py output in ``out/vm_run.log``) is packed into ``out_archive`` for the host, and the script exits with
     the exit code of run.py.
@@ -24,9 +29,10 @@ class RunScript:
 
     run_log_name: str = 'vm_run.log'
 
-    def __init__(self, test_data: PuppeteerTestData, paths: PuppeteerPaths):
+    def __init__(self, test_data: PuppeteerTestData, paths: PuppeteerPaths, package_file: Optional[str] = None):
         self.data = test_data
         self._path = paths
+        self.package_file = package_file
         self.is_ps1 = self._path.remote.run_script_name.endswith('.ps1')
         if not self.is_ps1 and not self._path.remote.run_script_name.endswith('.sh'):
             raise ValueError(f"Unsupported run script for puppeteer tests: {self._path.remote.run_script_name}")
@@ -151,23 +157,102 @@ class RunScript:
         """
         run.py with its output both in the script log and in ``out/vm_run.log`` (UTF-8), its exit code in ``code``.
         A failure of run.py does not stop the script: ``out`` is packed for the host anyway.
-        PowerShell 5.1 wraps each stderr line of a native command into an error record (``"$_"`` keeps the line
+        PowerShell 5.1 wraps each stderr line of a native command into an error record (``"$line"`` keeps the line
         only), and its Tee-Object writes UTF-16: the log is written with a StreamWriter.
+        With a package, the install steps write to the same log first, and run.py runs only when they succeed;
+        otherwise ``code`` is 1 and the last line of the log says why.
         """
         log_file = f"{self._path.remote.out_dir}/{self.run_log_name}"
         command = ' '.join(self.get_run_py_args())
         if self.is_ps1:
+            run = [f"{command} 2>&1 | ForEach-Object {{ Write-RunLog $_ }}", "$code = $LASTEXITCODE"]
+            if self.package_file:
+                run = [
+                    "$code = 1",
+                    "$installed = $false",
+                    "try {",
+                    *self.get_install_commands(),
+                    "$installed = $true",
+                    "} catch { Write-RunLog \"|ERROR| package install: $_\" }",
+                    "if ($installed) {",
+                    *run,
+                    "}",
+                ]
             return [
                 f"$log = New-Object System.IO.StreamWriter('{log_file}', $false, (New-Object System.Text.UTF8Encoding($false)))",
-                f"{command} 2>&1 | ForEach-Object {{ $line = \"$_\"; $log.WriteLine($line); $log.Flush(); $line }}",
-                "$code = $LASTEXITCODE",
+                "function Write-RunLog($line) { $log.WriteLine(\"$line\"); $log.Flush(); \"$line\" }",
+                *run,
                 "$log.Close()",
             ]
+        if not self.package_file:
+            return ['set +e', f"{command} 2>&1 | tee {log_file}", 'code=${PIPESTATUS[0]}', 'set -e']
         return [
             'set +e',
-            f"{command} 2>&1 | tee {log_file}",
-            'code=${PIPESTATUS[0]}',
+            '(',
             'set -e',
+            *self.get_install_commands(),
+            f") 2>&1 | tee {log_file}",
+            'code=${PIPESTATUS[0]}',
+            'if [ "$code" -eq 0 ]; then',
+            f"{command} 2>&1 | tee -a {log_file}",
+            'code=${PIPESTATUS[0]}',
+            'fi',
+            'set -e',
+        ]
+
+    @property
+    def app_dir(self) -> Optional[str]:
+        """Folder of the installed app on this VM (packages.<package>.app_dir of the config)."""
+        return self.data.app_dir('windows' if self.is_ps1 else 'linux')
+
+    def get_install_commands(self) -> list[str]:
+        """
+        Install the uploaded installer and check that the tested build is installed where the config says, so run.py
+        never runs another build. A failed step stops with an ``|ERROR|`` line (PowerShell: throws).
+        Linux: dpkg or rpm, strict about dependencies (the VM snapshot has them); the version is read from the
+        package database, since starting the app here would leave it running without the debug port run.py needs.
+        Windows: the Inno setup in its silent mode that shows no message box (a box would hang the run), its exit
+        code, the file version of DesktopEditors.exe and PackageEdition of the registry; an app it left running is
+        stopped.
+        """
+        installer = self._path.remote.package_path(self.package_file)
+        version = self.data.version
+        if self.is_ps1:
+            edition = self.data.package.capitalize()
+            install_log = f"{self._path.remote.out_dir}/install.log".replace('/', '\\')
+            return [
+                f"Write-RunLog '|INFO| package: {self.package_file}'",
+                f"$setup = Start-Process -FilePath '{installer}' -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "
+                f"'/NORESTART', '/LOG={install_log}' -Wait -PassThru -ErrorAction Stop",
+                "Get-Process DesktopEditors, editors -ErrorAction SilentlyContinue | "
+                "Stop-Process -Force -ErrorAction SilentlyContinue",
+                "$fileVersion = [regex]::Match(\"$((Get-Item "
+                f"'{self.app_dir}/DesktopEditors.exe' -ErrorAction SilentlyContinue).VersionInfo.FileVersion)\", "
+                "'\\d+\\.\\d+\\.\\d+\\.\\d+').Value",
+                "$edition = (Get-ItemProperty 'HKLM:\\SOFTWARE\\ONLYOFFICE\\DesktopEditors' "
+                "-ErrorAction SilentlyContinue).PackageEdition",
+                "Write-RunLog \"|INFO| installer exit code $($setup.ExitCode), DesktopEditors.exe $fileVersion, "
+                "PackageEdition $edition\"",
+                f"if ($setup.ExitCode -or $fileVersion -ne '{version}' -or $edition -ne '{edition}') {{ "
+                f"throw '{edition} {version} is not installed in {self.app_dir} "
+                f"(packages.{self.data.package}.app_dir.windows of the config)' }}",
+            ]
+        name = 'onlyoffice-desktopeditors' + ('-enterprise' if self.data.package == 'enterprise' else '')
+        expected = f"{version.without_build}-{version.build}"
+        if self.package_file.endswith('.deb'):
+            install = f"sudo -n dpkg -i {installer}"
+            query = f"dpkg-query -W -f='${{Version}}' {name}"
+        else:
+            install = f"sudo -n rpm -Uvh --replacepkgs {installer}"
+            query = f"rpm -q --qf '%{{VERSION}}-%{{RELEASE}}' {name}"
+        return [
+            f'echo "|INFO| package: {self.package_file}"',
+            f'{install} || {{ echo "|ERROR| {install.split()[2]} failed to install {self.package_file}"; exit 1; }}',
+            f"v=$({query} 2>&1) || true",
+            f'echo "|INFO| installed: {name} $v"',
+            f'case "$v" in {expected}|{expected}.*) ;; *) echo "|ERROR| {name} {expected} is not installed"; exit 1;; esac',
+            f'test -x "{self.app_dir}/DesktopEditors" || {{ echo "|ERROR| no {self.app_dir}/DesktopEditors: '
+            f'packages.{self.data.package}.app_dir.linux of the config"; exit 1; }}',
         ]
 
     def get_copy_app_log_command(self) -> str:
@@ -186,8 +271,13 @@ class RunScript:
         return f"{self._call(self.get_venv_python())} -m zipfile -c {self._quote(self._path.remote.out_archive)} out"
 
     def get_run_py_args(self) -> list[str]:
+        # an installed app: an empty version means no download, and appDir cannot go with a version (localApp.js)
+        app = [f"nativeOptions.version={self.data.version}"] if not self.package_file else [
+            "nativeOptions.version=",
+            f"nativeOptions.appDir={self.app_dir}",
+        ]
         config_params = [
-            f"nativeOptions.version={self.data.version}",
+            *app,
             f"nativeOptions.formatsFile={self._path.remote.formats_file}",
             *self.data.config_params,
         ]

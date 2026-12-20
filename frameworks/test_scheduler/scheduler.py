@@ -31,10 +31,18 @@ class TestScheduler:
     to avoid duplicate test execution.
     """
 
-    package_categories: Dict[str, str] = {"desktop_pp": "desktop_portable"}
+    package_categories: Dict[str, str] = {
+        "desktop_pp": "desktop_portable",
+        "desktop_pp_community": "desktop",
+        "desktop_pp_enterprise": "desktop_enterprise",
+    }
     """Category of the package checker templates a test type needs, when it is not the test type itself: the
-    puppeteer desktop tests run the portable builds."""
-    min_versions: Dict[str, str] = {"desktop_pp": "10.0.3.15"}
+    puppeteer desktop tests run the portable builds, or install the Community or Enterprise packages."""
+    min_versions: Dict[str, str] = {
+        "desktop_pp": "10.0.3.15",
+        "desktop_pp_community": "10.0.3.15",
+        "desktop_pp_enterprise": "10.0.3.15",
+    }
     """The first build a test type runs on (desktop_pp: PuppeteerTestData.min_version). An older build is skipped
     and not cached: desktop-test refuses it and would fail on every check."""
 

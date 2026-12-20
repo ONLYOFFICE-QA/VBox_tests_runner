@@ -11,6 +11,20 @@
   "suite": "hourly",
   "run_options": [],
   "config_params": [],
+  "packages": {
+    "community": {
+      "app_dir": {
+        "linux": "/opt/onlyoffice/desktopeditors",
+        "windows": "C:/Program Files/ONLYOFFICE/DesktopEditors"
+      }
+    },
+    "enterprise": {
+      "app_dir": {
+        "linux": "/opt/onlyoffice/desktopeditors",
+        "windows": "C:/Program Files/ONLYOFFICE/DesktopEditors"
+      }
+    }
+  },
   "token_file": "",
   "chat_id_file": "test",
   "report_chat_id_file": "desktop_chat",

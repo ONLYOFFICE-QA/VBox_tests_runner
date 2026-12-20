@@ -16,18 +16,24 @@ class PuppeteerTestData(TestData):
     """
     Settings of a Dep.Tests/puppeteer run on the Desktop Editors app (``run.py --host native``).
 
-    :param version: Desktop Editors build to test, e.g. ``10.0.3.15``; ``run.py`` downloads it on the VM
+    :param version: Desktop Editors build to test, e.g. ``10.0.3.15``; without ``package`` ``run.py`` downloads
+        its portable build on the VM
     :param config_path: Path to ``desktop_tests_config.json``
     :param suite: Suite of ``test-suites/native/`` to run; overrides the config
     :param test_path: Test file or folder relative to ``puppeteer/tests``; replaces the suite when set
     :param telegram: Send the report to Telegram
+    :param package: ``community`` or ``enterprise``: the deb, rpm or exe of the build is installed on the VM and
+        ``run.py`` runs the installed app from ``packages.<package>.app_dir`` of the config; None: the portable build
     """
     version: Union[str, VersionHandler]
     config_path: str
     suite: Optional[str] = None
     test_path: Optional[str] = None
     telegram: bool = False
+    package: Optional[str] = None
 
+    packages: tuple = field(default=('community', 'enterprise'), init=False)
+    """Values of ``package``."""
     min_version: str = field(default='10.0.3.15', init=False)
     """Oldest build the native host accepts (MIN_APP_VERSION in engine/script/js/native/nativeTester.js)."""
 
@@ -51,10 +57,33 @@ class PuppeteerTestData(TestData):
                 f"(the first build that saves where the tests ask), got: {self.version}"
             )
 
+        if self.package is not None:
+            if self.package not in self.packages:
+                raise ValueError(f"Package {self.package} is not one of {', '.join(self.packages)}")
+            for os_family in ('linux', 'windows'):
+                if not self.app_dir(os_family):
+                    raise ValueError(f"packages.{self.package}.app_dir.{os_family} is not set in {self.config_path}")
+
         self.title = self.config.get('title', 'ONLYOFFICE')
         self.suite = self.suite or self.config.get('suite') or 'daily'
-        self.report_dir = join(PuppeteerLocalPaths.report_dir, str(self.version))
+        self.report_dir = join(
+            PuppeteerLocalPaths.report_dir,
+            f"{self.version}_{self.package}" if self.package else str(self.version)
+        )
         self.full_report_path = join(self.report_dir, f"{self.version}_{self.title}_puppeteer_report.csv")
+
+    @property
+    def package_category(self) -> str:
+        """Category of the package checker templates (package_checker/config/templates.json) of the tested files."""
+        return {'community': 'desktop', 'enterprise': 'desktop_enterprise'}.get(self.package, 'desktop_portable')
+
+    def app_dir(self, os_family: str) -> Optional[str]:
+        """
+        Folder of the installed app on the VM, passed to run.py as ``nativeOptions.appDir``.
+
+        :param os_family: ``linux`` or ``windows``
+        """
+        return self.config.get('packages', {}).get(self.package, {}).get('app_dir', {}).get(os_family) or None
 
     @property
     def status_bar(self) -> bool:

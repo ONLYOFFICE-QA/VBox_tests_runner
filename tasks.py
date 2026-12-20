@@ -36,6 +36,7 @@ from tests import (
     PuppeteerTestData,
     PuppeteerRepo,
     PuppeteerReport,
+    PuppeteerPackages,
 )
 
 @task
@@ -105,7 +106,8 @@ def scheduled_tests(
     - Checks for new versions every 30 minutes
     - Only runs between 2 AM and 3 PM
     - Automatically runs the tests of test_execution_order (desktop, desktop_pp - the puppeteer desktop tests,
-      builder, core) for new versions; each VM runs only when its package (for desktop_pp - the portable build)
+      builder, core, desktop_pp_community and desktop_pp_enterprise - the puppeteer tests on the installed
+      packages) for new versions; each VM runs only when its package (for desktop_pp - the portable build)
       exists on S3
     - Sends results to report portal
 
@@ -159,8 +161,8 @@ def clear_tested_versions(c, confirm: bool = False):
         print("[green]|SUCCESS| Tested versions cache cleared[/]")
 
 
-PUPPETEER_PACKAGES: tuple = ()
-"""--package values of the puppeteer tests."""
+PUPPETEER_PACKAGES: tuple = PuppeteerTestData.packages
+"""--package values of the puppeteer tests: the deb, rpm or exe installed instead of the portable build."""
 OLD_PACKAGES: tuple = ('community', 'enterprise', 'snap', 'appimage', 'flatpak')
 """--package values of the desktop_editor_testing tests (--old); without --package they test community."""
 
@@ -196,8 +198,8 @@ def desktop_test(
     :param processes: Number of parallel processes
     :param telegram: Send the report to Telegram (--old: not with --name)
     :param headless: Run Linux VMs without a VirtualBox window (Windows VMs always show one)
-    :param package: Package to test. Puppeteer: none (the portable build).
-        --old: community (default), enterprise, snap, appimage or flatpak
+    :param package: Package to test. Puppeteer: community or enterprise (the deb, rpm or exe is installed on the VM);
+        without it the portable build. --old: community (default), enterprise, snap, appimage or flatpak
     :param suite: Puppeteer: suite of test-suites/native/ (daily, hourly); default from config
     :param test_path: Puppeteer: test file or folder relative to puppeteer/tests, instead of a suite
     :param only_report: Puppeteer: do not run tests, only merge the VM reports and send them
@@ -247,6 +249,7 @@ def desktop_test(
             processes=processes,
             telegram=telegram,
             headless=headless,
+            package=package,
             suite=suite,
             test_path=test_path,
             only_report=only_report,
@@ -350,6 +353,7 @@ def _run_puppeteer_tests(
     processes: Optional[int],
     telegram: bool,
     headless: bool,
+    package: Optional[str],
     suite: Optional[str],
     test_path: Optional[str],
     only_report: bool,
@@ -364,6 +368,7 @@ def _run_puppeteer_tests(
         suite=suite,
         test_path=test_path,
         telegram=telegram,
+        package=package,
     )
     if names:
         data.vm_names = names if isinstance(names, list) else [names]
@@ -380,6 +385,8 @@ def _run_puppeteer_tests(
             document_formats_branch=data.document_formats_branch,
             suite=None if data.test_path else data.suite,
         )
+        if data.package:
+            PuppeteerPackages(data).download(data.vm_names)
 
         if num_processes > 1 and len(data.vm_names) > 1:
             data.status_bar = False

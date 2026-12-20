@@ -25,7 +25,7 @@ class DesktopPuppeteerTest:
         if not self.test_tools.is_supported_os():
             return
 
-        if not self.test_tools.check_package_exists():
+        if not self.test_tools.check_package_exists() or not self.test_tools.check_package_downloaded():
             return
 
         for attempt in range(1, max_attempts + 1):

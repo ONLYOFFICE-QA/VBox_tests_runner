@@ -5,6 +5,8 @@
     "builder_run_cmd": "uv run inv builder-test -h -p 3 --version {version} --connect-portal --telegram",
     "desktop_run_cmd": "uv run inv desktop-test --old --detailed-telegram --headless --processes 5 --version {version} --telegram --open-retries 1 --connect-portal",
     "desktop_pp_run_cmd": "uv run inv desktop-test --headless --processes 5 --version {version} --telegram",
+    "desktop_pp_community_run_cmd": "uv run inv desktop-test --package community --headless --processes 5 --version {version} --telegram",
+    "desktop_pp_enterprise_run_cmd": "uv run inv desktop-test --package enterprise --headless --processes 5 --version {version} --telegram",
     "core_run_cmd": "uv run inv conversion-test --telegram -q --version {version}",
     "base_version": "10.0.5",
     "max_builds": 50,
@@ -17,6 +19,8 @@
         "desktop",
         "desktop_pp",
         "builder",
-        "core"
+        "core",
+        "desktop_pp_community",
+        "desktop_pp_enterprise"
     ]
 }

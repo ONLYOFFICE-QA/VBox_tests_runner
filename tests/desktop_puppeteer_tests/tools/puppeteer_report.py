@@ -161,6 +161,7 @@ class PuppeteerReport:
         head = [
             f"{data.title} DesktopEditors puppeteer tests completed on version: `{data.version}`\n",
             f"Suite: `{data.test_path or data.suite}`\n",
+            f"Package: `{data.package or 'portable'}`\n",
             f"Result: `{'All tests passed' if not tested.empty and not error_vms and not missing else 'Some tests have errors'}`\n",
             f"Tests: `{len(tests)}`, passed: `{int(ok.sum())}`"
             f"{f' (with warnings: `{warnings}`)' if warnings else ''}, failed: `{int((~ok).sum())}`\n\n",

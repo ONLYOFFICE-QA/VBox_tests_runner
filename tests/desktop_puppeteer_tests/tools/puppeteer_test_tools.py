@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import zipfile
-from os.path import join, isfile
+from os.path import basename, join, isfile
 from typing import Optional
 
 from host_tools.utils import Dir
@@ -14,6 +14,7 @@ from frameworks.package_checker.report import CSVReport
 from frameworks.test_data import PortalData
 from frameworks.test_tools import TestTools, TestToolsWindows, TestToolsLinux
 
+from .puppeteer_packages import PuppeteerPackages
 from .puppeteer_paths import PuppeteerPaths, PuppeteerLocalPaths
 from .puppeteer_report import PuppeteerReport
 from .puppeteer_test_data import PuppeteerTestData
@@ -23,7 +24,8 @@ from .run_script import RunScript
 class PuppeteerTestTools:
     """
     Runs the Dep.Tests/puppeteer tests on the Desktop Editors app on one VM: uploads the Dep.Tests archive
-    prepared on the host (PuppeteerRepo) with the run script, runs ``run.py --host native`` there, downloads
+    prepared on the host (PuppeteerRepo) with the run script (and, with a package, its installer downloaded on the
+    host by PuppeteerPackages), runs ``run.py --host native`` there, downloads
     ``puppeteer/out`` packed on the VM and unpacks it into ``reports/Desktop_puppeteer_tests/<version>/<vm>/out``,
     converted into a CSV report.
     """
@@ -31,9 +33,6 @@ class PuppeteerTestTools:
     unsupported_os = ('vista',)
     """Windows Vista runs .bat scripts and no Node.js 20."""
     run_log_tail_lines = 15
-    package_category = 'desktop_portable'
-    """Category of the package checker templates with the portable builds run.py downloads (Dep.Tests
-    puppeteer/engine/script/python/install.py, DESKTOP_PACKAGES): the Windows zip and the Linux tar.xz."""
 
     def __init__(self, vm_name: str, test_data: PuppeteerTestData):
         self.data = test_data
@@ -43,19 +42,34 @@ class PuppeteerTestTools:
         self.paths = None
         self._initialize_report()
         self.package_checker = PackageURLChecker()
+        self.packages = PuppeteerPackages(self.data)
         self.__package_name: Optional[str] = None
         self.__package_report: Optional[CSVReport] = None
 
     @property
-    def package_name(self) -> str:
+    def package_category(self) -> str:
         """
-        Name of the portable build this VM downloads in the ``desktop_portable`` templates: ``win-``, ``mac-`` or
+        Category of the package checker templates of the tested files: without a package, the portable builds
+        run.py downloads (Dep.Tests puppeteer/engine/script/python/install.py, DESKTOP_PACKAGES) - the Windows zip
+        and the Linux tar.xz.
+        """
+        return self.data.package_category
+
+    @property
+    def package_name(self) -> Optional[str]:
+        """
+        With a package: the installer name of the templates for the OS of this VM (PuppeteerPackages.key), None for
+        an OS with no installer.
+
+        Without one: name of the portable build this VM downloads in the ``desktop_portable`` templates: ``win-``, ``mac-`` or
         ``linux-<arch>``. Taken from the guest OS type of the VM settings (VboxMachine.os_name), not from os_type:
         that one is a guest property left by the last boot and is ``unknown`` on a VM that has not reported it
         (CentOS10). Arch as run.py takes it from the machine: ``arm64`` for a VM whose name says arm64 (os_name ends
         with it), ``x86`` for a 32-bit guest type, ``x64`` otherwise.
         """
-        if self.__package_name is None:
+        if self.__package_name is None and self.data.package:
+            self.__package_name = self.packages.key(self.vm.os_name)
+        elif self.__package_name is None:
             os_name = self.vm.os_name
             os_family = 'win' if 'windows' in os_name else 'mac' if 'mac os' in os_name else 'linux'
             if 'arm64' in os_name:
@@ -75,12 +89,17 @@ class PuppeteerTestTools:
 
     def check_package_exists(self) -> bool:
         """
-        Whether the portable build of this VM is published (the result of the package checker report, checked
-        again on S3 when the report has no result or says it is missing). A missing build is written to the
-        report as PACKAGE_NOT_EXISTS and the tests do not start on this VM.
+        Whether the portable build (with a package: the installer) of this VM is published (the result of the
+        package checker report, checked again on S3 when the report has no result or says it is missing). A missing
+        build, or an OS with no installer, is written to the report as PACKAGE_NOT_EXISTS and the tests do not start
+        on this VM.
 
         :return: True if the build exists
         """
+        if not self.package_name:
+            self.handle_package_not_exists(url=f"no {self.package_category} package for OS '{self.vm.os_name}'")
+            return False
+
         version = str(self.data.version)
         if self.package_report.get_result(version=version, name=self.package_name, category=self.package_category):
             return True
@@ -96,6 +115,28 @@ class PuppeteerTestTools:
             return True
 
         self.handle_package_not_exists(url=package.get('url'))
+        return False
+
+    @property
+    def package_url(self) -> Optional[str]:
+        """URL of the installer of this VM (with a package)."""
+        return self.packages.url(self.package_name)
+
+    def check_package_downloaded(self) -> bool:
+        """
+        With a package: whether the host has the installer of this VM (PuppeteerPackages.download). If not, the VM
+        gets an error row and runs no tests.
+        """
+        if not self.data.package or isfile(self.packages.local_path(self.package_url)):
+            return True
+        reason = f"The package was not downloaded to the host: {self.package_url}"
+        print(f"[bold red]|ERROR|{self.vm.name}| {reason}")
+        self.report.write_run_error(
+            os_name=self.vm.os_name,
+            vm_name=self.vm.name,
+            version=str(self.data.version),
+            reason=reason
+        )
         return False
 
     def handle_package_not_exists(self, url: Optional[str] = None) -> None:
@@ -170,10 +211,16 @@ class PuppeteerTestTools:
         )
 
     def get_upload_files(self) -> list[tuple[str, str]]:
+        package_file = basename(self.package_url) if self.data.package else None
         files = [
-            (RunScript(test_data=self.data, paths=self.paths).create(), self.paths.remote.script_path),
+            (
+                RunScript(test_data=self.data, paths=self.paths, package_file=package_file).create(),
+                self.paths.remote.script_path
+            ),
             (self.paths.local.dep_test_archive, self.paths.remote.dep_test_archive),
         ]
+        if package_file:
+            files.append((self.packages.local_path(self.package_url), self.paths.remote.package_path(package_file)))
         return [file for file in files if all(file)]
 
     def get_test_dirs(self) -> list[str]:

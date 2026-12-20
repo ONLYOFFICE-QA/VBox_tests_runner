@@ -14,7 +14,7 @@ from rich import print
 from pydantic import BaseModel, conint, constr, field_validator, model_validator
 from host_tools import singleton
 
-TEST_TYPES = ("builder", "desktop", "desktop_pp", "core")
+TEST_TYPES = ("builder", "desktop", "desktop_pp", "core", "desktop_pp_community", "desktop_pp_enterprise")
 """Test types of test_execution_order: each runs the command <type>_run_cmd of the config."""
 
 
@@ -54,14 +54,21 @@ class CommandConfigModel(BaseModel):
         desktop_run_cmd (str): Command template for running desktop tests.
         desktop_pp_run_cmd (str): Command template for running the puppeteer desktop tests
             (optional, needed when desktop_pp is in test_execution_order).
+        desktop_pp_community_run_cmd, desktop_pp_enterprise_run_cmd (str): The same on the installed Community or
+            Enterprise package (optional, needed when its type is in test_execution_order).
     """
 
     builder_run_cmd: constr(strip_whitespace=True, min_length=1)
     desktop_run_cmd: constr(strip_whitespace=True, min_length=1)
     desktop_pp_run_cmd: Optional[constr(strip_whitespace=True, min_length=1)] = None
+    desktop_pp_community_run_cmd: Optional[constr(strip_whitespace=True, min_length=1)] = None
+    desktop_pp_enterprise_run_cmd: Optional[constr(strip_whitespace=True, min_length=1)] = None
     core_run_cmd: constr(strip_whitespace=True, min_length=1)
 
-    @field_validator("builder_run_cmd", "desktop_run_cmd", "desktop_pp_run_cmd", "core_run_cmd")
+    @field_validator(
+        "builder_run_cmd", "desktop_run_cmd", "desktop_pp_run_cmd", "desktop_pp_community_run_cmd",
+        "desktop_pp_enterprise_run_cmd", "core_run_cmd"
+    )
     def validate_commands_have_version_placeholder(cls, v):
         """
         Validate that command templates contain {version} placeholder.
@@ -147,7 +154,7 @@ class TestSchedulerConfigModel(BaseModel):
     @model_validator(mode="after")
     def validate_commands_of_enabled_tests(self):
         """
-        Validate that every test of test_execution_order has its command (desktop_pp_run_cmd is optional).
+        Validate that every test of test_execution_order has its command (the desktop_pp ones are optional).
         """
         for test in self.test_execution_order:
             if not getattr(self.commands, f"{test}_run_cmd", None):
@@ -213,6 +220,8 @@ class SchedulerConfig:
                 "builder_run_cmd": config_data.get("builder_run_cmd"),
                 "desktop_run_cmd": config_data.get("desktop_run_cmd"),
                 "desktop_pp_run_cmd": config_data.get("desktop_pp_run_cmd"),
+                "desktop_pp_community_run_cmd": config_data.get("desktop_pp_community_run_cmd"),
+                "desktop_pp_enterprise_run_cmd": config_data.get("desktop_pp_enterprise_run_cmd"),
                 "core_run_cmd": config_data.get("core_run_cmd"),
             },
             "versions": {
@@ -246,6 +255,8 @@ class SchedulerConfig:
             f"    Builder Command: {self.commands.builder_run_cmd}\n"
             f"    Desktop Command: {self.commands.desktop_run_cmd}\n"
             f"    Desktop Puppeteer Command: {self.commands.desktop_pp_run_cmd}\n"
+            f"    Desktop Puppeteer Community Command: {self.commands.desktop_pp_community_run_cmd}\n"
+            f"    Desktop Puppeteer Enterprise Command: {self.commands.desktop_pp_enterprise_run_cmd}\n"
             f"    Conversion Command: {self.commands.core_run_cmd}\n"
             f"  [blue]Versions:[/]\n"
             f"    Base Version: {self.versions.base_version}\n"
@@ -294,6 +305,8 @@ class SchedulerConfig:
             "builder_run_cmd": updated_config.commands.builder_run_cmd,
             "desktop_run_cmd": updated_config.commands.desktop_run_cmd,
             "desktop_pp_run_cmd": updated_config.commands.desktop_pp_run_cmd,
+            "desktop_pp_community_run_cmd": updated_config.commands.desktop_pp_community_run_cmd,
+            "desktop_pp_enterprise_run_cmd": updated_config.commands.desktop_pp_enterprise_run_cmd,
             "core_run_cmd": updated_config.commands.core_run_cmd,
             "base_version": updated_config.versions.base_version,
             "max_builds": updated_config.versions.max_builds,

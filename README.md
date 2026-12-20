@@ -85,7 +85,8 @@ A project for running tests inside VirtualBox virtual machines.
 One command runs two kinds of desktop tests:
 
 - by default, the Dep.Tests/puppeteer tests (`run.py --host native`) on the
-  portable build, which run.py downloads on each VM;
+  portable build, which run.py downloads on each VM, or with `--package` on
+  the installed Community or Enterprise package;
 - with `--old`, the desktop_editor_testing tests.
 
 ### desktop_tests_config.json Parameters
@@ -133,6 +134,10 @@ Only the puppeteer tests:
   Extra `run.py` options, e.g. `["--rerun-failed"]`.
 - **config_params** _(optional)_:
   Extra `run.py --config_params` values, e.g. `["testOptions.lang=en-US"]`.
+- **packages** _(required for `--package`)_:
+  `packages.<package>.app_dir.linux` and `.windows`: folder of the installed
+  app on the VM for `community` and `enterprise`, passed to run.py as
+  `nativeOptions.appDir`.
 
 ### Desktop Test Commands
 
@@ -169,9 +174,24 @@ A flag of the other kind of tests stops the command.
 
 `--package` values:
 
+- puppeteer: `community`, `enterprise`; without `--package`, the portable
+  build. Reports go to `<version>_<package>`.
+  - The host downloads each installer (deb, rpm, exe of the package checker
+    templates) once into `tmp/packages/<version>` and uploads it to the VMs
+    that need it. The VM package comes from the VirtualBox OS type, as in
+    `--old`; an OS with no package gets a `PACKAGE_NOT_EXISTS` row.
+  - On the VM the script installs it before run.py: `dpkg -i` or
+    `rpm -Uvh`, strict about dependencies; on Windows the setup with
+    `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` and its log in `out/install.log`.
+    It then checks that the tested build is installed in `app_dir`.
+    A failed step skips run.py and its error is the last line of
+    `out/vm_run.log` and of the report row.
 - `--old`: `community` (default), `enterprise`, `snap`, `appimage`, `flatpak`.
   Reports go to `<version>_<package>`, Community to `<version>`.
   Enterprise packages exist only as deb, rpm and exe.
+
+The scheduler runs `desktop_pp_community` and `desktop_pp_enterprise` after
+`core` (`scheduler_config.json`).
 
 ---
 
