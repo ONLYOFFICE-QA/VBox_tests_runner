@@ -17,7 +17,7 @@ class PuppeteerTestData(TestData):
     Settings of a Dep.Tests/puppeteer run on the Desktop Editors app (``run.py --host native``).
 
     :param version: Desktop Editors build to test, e.g. ``10.0.3.15``; ``run.py`` downloads it on the VM
-    :param config_path: Path to ``desktop_puppeteer_tests_config.json``
+    :param config_path: Path to ``desktop_tests_config.json``
     :param suite: Suite of ``test-suites/native/`` to run; overrides the config
     :param test_path: Test file or folder relative to ``puppeteer/tests``; replaces the suite when set
     :param telegram: Send the report to Telegram

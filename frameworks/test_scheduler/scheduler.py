@@ -36,7 +36,7 @@ class TestScheduler:
     puppeteer desktop tests run the portable builds."""
     min_versions: Dict[str, str] = {"desktop_pp": "10.0.3.15"}
     """The first build a test type runs on (desktop_pp: PuppeteerTestData.min_version). An older build is skipped
-    and not cached: desktop-pp-test refuses it and would fail on every check."""
+    and not cached: desktop-test refuses it and would fail on every check."""
 
     def __init__(
         self,

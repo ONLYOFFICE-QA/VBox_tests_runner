@@ -14,7 +14,7 @@ import ast
 from elevate import elevate
 from host_tools import Process, Service
 from host_tools.utils import Dir
-from invoke import task
+from invoke import Exit, task
 from rich import print
 from rich.prompt import Prompt
 from vboxwrapper import Vbox, VirtualMachine
@@ -159,47 +159,133 @@ def clear_tested_versions(c, confirm: bool = False):
         print("[green]|SUCCESS| Tested versions cache cleared[/]")
 
 
-@task
+PUPPETEER_PACKAGES: tuple = ()
+"""--package values of the puppeteer tests."""
+OLD_PACKAGES: tuple = ('community', 'enterprise', 'snap', 'appimage', 'flatpak')
+"""--package values of the desktop_editor_testing tests (--old); without --package they test community."""
+
+
+@task(aliases=['desktop-pp-test'])
 def desktop_test(
     c,
     version: Optional[str] = None,
-    update_from_version: Optional[str] = None,
     name: Optional[str | List[str]] = None,
     processes: Optional[int] = None,
     telegram: bool = False,
+    headless: bool = False,
+    package: Optional[str] = None,
+    suite: Optional[str] = None,
+    test_path: Optional[str] = None,
+    only_report: bool = False,
+    old: bool = False,
     detailed_telegram: bool = False,
     connect_portal: bool = False,
-    custom_config: bool = False,
-    headless: bool = False,
-    snap: bool = False,
-    appimage: bool = False,
-    flatpak: bool = False,
     only_portal: bool = False,
-    open_retries: Optional[int] = None,
+    update_from_version: Optional[str] = None,
+    custom_config: bool = False,
     retest: bool = False,
-    enterprise: bool = False,
+    open_retries: Optional[int] = None,
 ):
     """
-    Run desktop tests and send reports.
+    Run the desktop tests: the Dep.Tests/puppeteer tests by default, the desktop_editor_testing tests with --old.
+    Both read desktop_tests_config.json.
 
     :param c: Context (invoke requirement)
-    :param version: Version string to test
-    :param update_from_version: Version to update from
-    :param name: VM name (optional)
+    :param version: Desktop Editors build to test, e.g. 10.0.5.63
+    :param name: VM name or a list of names like "['Windows10','Ubuntu22']" (optional)
     :param processes: Number of parallel processes
-    :param telegram: Send results to Telegram
-    :param detailed_telegram: Send detailed results to Telegram
-    :param connect_portal: Send results to report portal
-    :param custom_config: Use custom configuration file
-    :param headless: Run in headless mode
-    :param snap: Test snap package
-    :param appimage: Test AppImage package
-    :param flatpak: Test Flatpak package
-    :param open_retries: Number of retries for opening application
-    :param retest: Retest failed VMs
-    :param only_portal: Only send to portal, do not run tests
-    :param enterprise: Test the Enterprise packages (deb, rpm, exe) instead of the Community ones
+    :param telegram: Send the report to Telegram (--old: not with --name)
+    :param headless: Run Linux VMs without a VirtualBox window (Windows VMs always show one)
+    :param package: Package to test. Puppeteer: none (the portable build).
+        --old: community (default), enterprise, snap, appimage or flatpak
+    :param suite: Puppeteer: suite of test-suites/native/ (daily, hourly); default from config
+    :param test_path: Puppeteer: test file or folder relative to puppeteer/tests, instead of a suite
+    :param only_report: Puppeteer: do not run tests, only merge the VM reports and send them
+    :param old: Run the desktop_editor_testing tests instead of the puppeteer tests
+    :param detailed_telegram: --old: send detailed results to Telegram
+    :param connect_portal: --old: send results to report portal
+    :param only_portal: --old: only send to portal, do not run tests
+    :param update_from_version: --old: version to update from
+    :param custom_config: --old: read custom_config.json instead of desktop_tests_config.json and upload it to the VMs
+    :param retest: --old: retest the VMs with errors in the report
+    :param open_retries: --old: number of retries for opening the application
     """
+    _check_desktop_test_flags(
+        old=old,
+        package=package,
+        puppeteer_flags={'suite': suite, 'test_path': test_path, 'only_report': only_report},
+        old_flags={
+            'detailed_telegram': detailed_telegram,
+            'connect_portal': connect_portal,
+            'only_portal': only_portal,
+            'update_from_version': update_from_version,
+            'custom_config': custom_config,
+            'retest': retest,
+            'open_retries': open_retries,
+        },
+    )
+    if old:
+        _run_old_desktop_tests(
+            version=version,
+            name=name,
+            processes=processes,
+            telegram=telegram,
+            headless=headless,
+            package=package,
+            detailed_telegram=detailed_telegram,
+            connect_portal=connect_portal,
+            only_portal=only_portal,
+            update_from_version=update_from_version,
+            custom_config=custom_config,
+            retest=retest,
+            open_retries=open_retries,
+        )
+    else:
+        _run_puppeteer_tests(
+            version=version,
+            name=name,
+            processes=processes,
+            telegram=telegram,
+            headless=headless,
+            suite=suite,
+            test_path=test_path,
+            only_report=only_report,
+        )
+
+
+def _check_desktop_test_flags(old: bool, package: Optional[str], puppeteer_flags: dict, old_flags: dict) -> None:
+    """
+    Stop on a flag of the other kind of tests or a --package value these tests do not have.
+
+    :raises Exit: with the reason
+    """
+    mode, packages = ('--old', OLD_PACKAGES) if old else ('puppeteer', PUPPETEER_PACKAGES)
+    wrong = [f"--{flag.replace('_', '-')}" for flag, value in (puppeteer_flags if old else old_flags).items() if value]
+    if wrong:
+        raise Exit(
+            f"{', '.join(wrong)}: not for the {mode} tests" + ("" if old else " (add --old for desktop_editor_testing)"),
+            code=1,
+        )
+    if package is not None and package not in packages:
+        raise Exit(f"--package {package}: the {mode} tests take {', '.join(packages) or 'no --package'}", code=1)
+
+
+def _run_old_desktop_tests(
+    version: Optional[str],
+    name: Optional[str | List[str]],
+    processes: Optional[int],
+    telegram: bool,
+    headless: bool,
+    package: Optional[str],
+    detailed_telegram: bool,
+    connect_portal: bool,
+    only_portal: bool,
+    update_from_version: Optional[str],
+    custom_config: bool,
+    retest: bool,
+    open_retries: Optional[int],
+) -> None:
+    """The desktop_editor_testing tests on the VMs (desktop-test --old)."""
     num_processes = int(processes) if processes else 1
     names = _parse_names(name)
 
@@ -213,14 +299,13 @@ def desktop_test(
             "custom_config.json" if custom_config else "desktop_tests_config.json",
         ),
         custom_config_mode=custom_config,
-        snap=snap,
-        appimage=appimage,
-        flatpak=flatpak,
+        snap=package == 'snap',
+        appimage=package == 'appimage',
+        flatpak=package == 'flatpak',
         open_retries=open_retries or 0,
         retest=retest,
-        enterprise=enterprise,
+        enterprise=package == 'enterprise',
     )
-
     report = DesktopReport(report_path=data.full_report_path)
 
     if not only_portal:
@@ -259,37 +344,23 @@ def desktop_test(
         print("[green]All tests passed![/]")
 
 
-@task
-def desktop_pp_test(
-    c,
-    version: Optional[str] = None,
-    name: Optional[str | List[str]] = None,
-    processes: Optional[int] = None,
-    suite: Optional[str] = None,
-    test_path: Optional[str] = None,
-    headless: bool = False,
-    telegram: bool = False,
-    only_report: bool = False,
-):
-    """
-    Run Dep.Tests/puppeteer tests on DesktopEditors (run.py --host native) on VMs and collect the report.
-
-    :param c: Context (invoke requirement)
-    :param version: Desktop Editors build to test, e.g. 10.0.3.15 (downloaded by run.py on each VM)
-    :param name: VM name or a list of names like "['Windows10','Ubuntu22']" (optional)
-    :param processes: Number of parallel processes
-    :param suite: Suite of test-suites/native/ (daily, hourly): run.py --host native --suite <suite>; default from config
-    :param test_path: Test file or folder relative to puppeteer/tests, instead of a suite
-    :param headless: Run Linux VMs without a VirtualBox window (Windows VMs always show one)
-    :param telegram: Send the report to Telegram
-    :param only_report: Do not run tests, only merge the VM reports and send them
-    """
+def _run_puppeteer_tests(
+    version: Optional[str],
+    name: Optional[str | List[str]],
+    processes: Optional[int],
+    telegram: bool,
+    headless: bool,
+    suite: Optional[str],
+    test_path: Optional[str],
+    only_report: bool,
+) -> None:
+    """The Dep.Tests/puppeteer tests on DesktopEditors (run.py --host native) on the VMs, and their report."""
     num_processes = int(processes) if processes else 1
     names = _parse_names(name)
 
     data = PuppeteerTestData(
         version=version or Prompt.ask("[red]Please enter version"),
-        config_path=join(getcwd(), "desktop_puppeteer_tests_config.json"),
+        config_path=join(getcwd(), "desktop_tests_config.json"),
         suite=suite,
         test_path=test_path,
         telegram=telegram,
