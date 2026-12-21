@@ -14,7 +14,8 @@ from frameworks.package_checker.report import CSVReport
 from frameworks.test_data import PortalData
 from frameworks.test_tools import TestTools, TestToolsWindows, TestToolsLinux
 
-from .puppeteer_packages import PuppeteerPackages
+from ...desktop_packages import DesktopPackages
+
 from .puppeteer_paths import PuppeteerPaths, PuppeteerLocalPaths
 from .puppeteer_report import PuppeteerReport
 from .puppeteer_test_data import PuppeteerTestData
@@ -25,7 +26,7 @@ class PuppeteerTestTools:
     """
     Runs the Dep.Tests/puppeteer tests on the Desktop Editors app on one VM: uploads the Dep.Tests archive
     prepared on the host (PuppeteerRepo) with the run script (and, with a package, its installer downloaded on the
-    host by PuppeteerPackages), runs ``run.py --host native`` there, downloads
+    host by DesktopPackages), runs ``run.py --host native`` there, downloads
     ``puppeteer/out`` packed on the VM and unpacks it into ``reports/Desktop_puppeteer_tests/<version>/<vm>/out``,
     converted into a CSV report.
     """
@@ -42,7 +43,7 @@ class PuppeteerTestTools:
         self.paths = None
         self._initialize_report()
         self.package_checker = PackageURLChecker()
-        self.packages = PuppeteerPackages(self.data)
+        self.packages = DesktopPackages(self.data)
         self.__package_name: Optional[str] = None
         self.__package_report: Optional[CSVReport] = None
 
@@ -58,7 +59,7 @@ class PuppeteerTestTools:
     @property
     def package_name(self) -> Optional[str]:
         """
-        With a package: the installer name of the templates for the OS of this VM (PuppeteerPackages.key), None for
+        With a package: the installer name of the templates for the OS of this VM (DesktopPackages.key), None for
         an OS with no installer.
 
         Without one: name of the portable build this VM downloads in the ``desktop_portable`` templates: ``win-``, ``mac-`` or
@@ -124,7 +125,7 @@ class PuppeteerTestTools:
 
     def check_package_downloaded(self) -> bool:
         """
-        With a package: whether the host has the installer of this VM (PuppeteerPackages.download). If not, the VM
+        With a package: whether the host has the installer of this VM (DesktopPackages.download). If not, the VM
         gets an error row and runs no tests.
         """
         if not self.data.package or isfile(self.packages.local_path(self.package_url)):

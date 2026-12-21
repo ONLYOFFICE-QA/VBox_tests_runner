@@ -29,6 +29,9 @@ class DesktopTest:
         if not self.test_tools.check_package_exists():
             return
 
+        if not self.test_tools.check_package_downloaded():
+            return
+
         for attempt in range(1, max_attempts + 1):
             try:
                 self.test_tools.run_test(headless=headless)

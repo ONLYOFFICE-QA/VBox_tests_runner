@@ -9,6 +9,9 @@ from host_tools import File, HostInfo
 from frameworks.VersionHandler import VersionHandler
 from frameworks.test_data.TestData import TestData
 
+from ...appimage_packages import AppImagePackages
+from ...desktop_packages import DesktopPackages
+
 from .desktop_paths import DesktopLocalPaths
 from .desktop_report import DesktopReport
 
@@ -22,13 +25,12 @@ class DesktopTestData(TestData):
     send_screenshots: bool = False
     custom_config_mode: Union[bool, str] = False
     update_from: Optional[str] = None
-    snap: bool = False
-    appimage: bool = False
-    flatpak: bool = False
+    package: str = 'community'
     open_retries: int = None
     retest: bool = False
-    enterprise: bool = False
 
+    packages: tuple = field(default=('community', 'enterprise', 'snap', 'appimage', 'flatpak'), init=False)
+    """Values of ``package``."""
     desktop_testing_url: str = field(init=False)
     branch: str = field(init=False)
     title: str = field(init=False)
@@ -77,39 +79,52 @@ class DesktopTestData(TestData):
 
     @property
     def package_name(self) -> str:
-        if self.snap:
-            return "Snap Packages"
-
-        if self.appimage:
-            return "AppImages"
-
-        if self.flatpak:
-            return "FlatPak"
-
-        if self.enterprise:
-            return "Enterprise Packages"
-
-        return "Default Packages"
+        return {
+            'snap': "Snap Packages",
+            'appimage': "AppImages",
+            'flatpak': "FlatPak",
+            'enterprise': "Enterprise Packages",
+        }.get(self.package, "Default Packages")
 
     @property
     def package_category(self) -> str:
         """Category of the package URL templates (package_checker/config/templates.json)."""
-        return "desktop_enterprise" if self.enterprise else "desktop"
+        return "desktop_enterprise" if self.package == 'enterprise' else "desktop"
+
+    @property
+    def install(self) -> bool:
+        """
+        open-test downloads and installs the package itself (``--install``): snap, flatpak and an update
+        (``update_from``). Otherwise the host downloads the package before the VMs start and the run script installs
+        it (community, enterprise) or makes it executable (appimage).
+        """
+        return bool(self.update_from) or self.package in ('snap', 'flatpak')
+
+    @property
+    def host_packages(self) -> Optional[DesktopPackages]:
+        """The packages the host downloads for the VMs, None when open-test installs (``install``)."""
+        if self.install:
+            return None
+        return AppImagePackages(self) if self.package == 'appimage' else DesktopPackages(self)
+
+    def app_dir(self, os_family: str) -> Optional[str]:
+        """
+        Folder of the installed app on the VM, where the run script checks the installed build.
+
+        :param os_family: ``linux`` or ``windows``
+        """
+        return self.config.get('packages', {}).get(self.package, {}).get('app_dir', {}).get(os_family) or None
 
     def _check_package_options(self):
-        if sum([self.snap, self.appimage, self.flatpak]) > 1:
-            raise ValueError("Only one option from snap, appimage, flatpak should be enabled..")
-        if self.enterprise and any([self.snap, self.appimage, self.flatpak]):
-            raise ValueError("Enterprise packages exist only as deb, rpm and exe, not snap, appimage or flatpak.")
+        if self.package not in self.packages:
+            raise ValueError(f"Package {self.package} is not one of {', '.join(self.packages)}")
+        if self.package in ('community', 'enterprise') and not self.install:
+            for os_family in ('linux', 'windows'):
+                if not self.app_dir(os_family):
+                    raise ValueError(f"packages.{self.package}.app_dir.{os_family} is not set in {self.config_path}")
 
     def _get_report_dir(self) -> str:
-        dir_name = (
-            f"{self.version}"
-            f"{'_snap' if self.snap else ''}"
-            f"{'_appimage' if self.appimage else ''}"
-            f"{'_flatpak' if self.flatpak else ''}"
-            f"{'_enterprise' if self.enterprise else ''}"
-        )
+        dir_name = f"{self.version}{'' if self.package == 'community' else f'_{self.package}'}"
         return join(getcwd(), 'reports', f"{self.title}_desktop_tests", dir_name)
 
     def _read_config(self) -> Dict:

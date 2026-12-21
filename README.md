@@ -112,6 +112,12 @@ Both kinds of tests:
   List of virtual machine names to run tests on.
 - **hosts_arm64** _(optional)_:
   The list used instead of `hosts` on an arm64 host.
+- **packages** _(required for puppeteer `--package` and for `--old`
+  `community`, `enterprise` without `--update-from-version`)_:
+  `packages.<package>.app_dir.linux` and `.windows`: folder of the installed
+  app on the VM for `community` and `enterprise`, passed to run.py as
+  `nativeOptions.appDir`; the `--old` VM script checks the installed build
+  there.
 
 Only `--old`:
 
@@ -134,10 +140,6 @@ Only the puppeteer tests:
   Extra `run.py` options, e.g. `["--rerun-failed"]`.
 - **config_params** _(optional)_:
   Extra `run.py --config_params` values, e.g. `["testOptions.lang=en-US"]`.
-- **packages** _(required for `--package`)_:
-  `packages.<package>.app_dir.linux` and `.windows`: folder of the installed
-  app on the VM for `community` and `enterprise`, passed to run.py as
-  `nativeOptions.appDir`.
 
 ### Desktop Test Commands
 
@@ -189,6 +191,21 @@ A flag of the other kind of tests stops the command.
 - `--old`: `community` (default), `enterprise`, `snap`, `appimage`, `flatpak`.
   Reports go to `<version>_<package>`, Community to `<version>`.
   Enterprise packages exist only as deb, rpm and exe.
+  - `community`, `enterprise`: the host downloads the installer as for the
+    puppeteer tests and the VM script installs it with the same commands
+    before `invoke open-test`, with its output in `install.log` of the VM
+    report folder.
+  - `appimage`: the host downloads the AppImage of the build and of the VM
+    architecture from the artifacts of the `Build APPIMAGE package` workflow
+    of ONLYOFFICE/appimage-desktopeditors with `~/.github/token` (artifacts
+    are kept 28 days) into `tmp/packages/<version>`. The VM script makes it
+    executable and passes it as `--package-path`.
+  - `snap`, `flatpak` and `--update-from-version`: desktop_editor_testing
+    downloads and installs the package on the VM (`--install`).
+    `--update-from-version` works only with `community` and `enterprise`.
+  - A package the host could not download gets a `CANT_GET_PACKAGE` row and
+    an OS with no package a `PACKAGE_NOT_EXISTS` row; the VM does not start.
+    A failed install gets a `NOT_INSTALLED` row with no retry.
 
 The scheduler runs `desktop_pp_community` and `desktop_pp_enterprise` after
 `core` (`scheduler_config.json`).

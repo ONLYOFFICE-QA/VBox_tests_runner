@@ -11,3 +11,7 @@ class DesktopRemotePaths(RemotePaths):
         self.report_dir = self._join_path(self.desktop_testing_path, 'reports')
         self.custom_config_path = self._join_path(self.script_dir, 'custom_config.json')
         self.lic_file = self._join_path(self.script_dir, 'test_lic.lickey')
+
+    def version_report_dir(self, title: str, version) -> str:
+        """Report folder of desktop_editor_testing for a build, downloaded by the host after the run."""
+        return self._join_path(self.report_dir, title, str(version))

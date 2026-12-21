@@ -50,8 +50,17 @@ class TestDesktopTestFlags:
         with pytest.raises(Exit, match='--package deb: the --old tests take community, enterprise, snap'):
             _check(old=True, package='deb')
 
+    @pytest.mark.parametrize('package', ['snap', 'appimage', 'flatpak'])
+    def test_update_only_of_community_and_enterprise(self, package):
+        with pytest.raises(Exit, match=f'--update-from-version: not with --package {package}'):
+            _check(old=True, package=package, update_from_version='10.0.4.10')
+
+    @pytest.mark.parametrize('package', [None, 'community', 'enterprise'])
+    def test_update_of_community_and_enterprise(self, package):
+        _check(old=True, package=package, update_from_version='10.0.4.10')
+
     def test_old_package_options(self):
-        data = DesktopTestData(version='10.0.5.63', config_path=CONFIG, enterprise=True)
+        data = DesktopTestData(version='10.0.5.63', config_path=CONFIG, package='enterprise')
         assert data.package_category == 'desktop_enterprise'
         assert data.report_dir.endswith('10.0.5.63_enterprise')
 
