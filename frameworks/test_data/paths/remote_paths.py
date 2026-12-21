@@ -20,6 +20,10 @@ class RemotePaths:
         self.github_token_dir = self._join_path(self.home_dir, '.github')
         self.github_token_path = self._join_path(self.github_token_dir, 'token')
 
+    def package_path(self, file_name: str) -> str:
+        """Where the package of a desktop test run (DesktopPackages) is uploaded."""
+        return self._join_path(self.script_dir, file_name)
+
     @property
     def home_dir(self) -> str:
         if self.__home_dir is None:

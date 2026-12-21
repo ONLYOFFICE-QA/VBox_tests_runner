@@ -163,7 +163,7 @@ def clear_tested_versions(c, confirm: bool = False):
 
 PUPPETEER_PACKAGES: tuple = PuppeteerTestData.packages
 """--package values of the puppeteer tests: the deb, rpm or exe installed instead of the portable build."""
-OLD_PACKAGES: tuple = ('community', 'enterprise', 'snap', 'appimage', 'flatpak')
+OLD_PACKAGES: tuple = DesktopTestData.packages
 """--package values of the desktop_editor_testing tests (--old); without --package they test community."""
 
 
@@ -207,7 +207,8 @@ def desktop_test(
     :param detailed_telegram: --old: send detailed results to Telegram
     :param connect_portal: --old: send results to report portal
     :param only_portal: --old: only send to portal, do not run tests
-    :param update_from_version: --old: version to update from
+    :param update_from_version: --old: version to update from (community, enterprise); desktop_editor_testing
+        installs both on the VM
     :param custom_config: --old: read custom_config.json instead of desktop_tests_config.json and upload it to the VMs
     :param retest: --old: retest the VMs with errors in the report
     :param open_retries: --old: number of retries for opening the application
@@ -271,6 +272,8 @@ def _check_desktop_test_flags(old: bool, package: Optional[str], puppeteer_flags
         )
     if package is not None and package not in packages:
         raise Exit(f"--package {package}: the {mode} tests take {', '.join(packages) or 'no --package'}", code=1)
+    if old and old_flags.get('update_from_version') and package in ('snap', 'appimage', 'flatpak'):
+        raise Exit(f"--update-from-version: not with --package {package}, only community and enterprise", code=1)
 
 
 def _run_old_desktop_tests(
@@ -302,16 +305,18 @@ def _run_old_desktop_tests(
             "custom_config.json" if custom_config else "desktop_tests_config.json",
         ),
         custom_config_mode=custom_config,
-        snap=package == 'snap',
-        appimage=package == 'appimage',
-        flatpak=package == 'flatpak',
+        package=package or 'community',
         open_retries=open_retries or 0,
         retest=retest,
-        enterprise=package == 'enterprise',
     )
     report = DesktopReport(report_path=data.full_report_path)
 
     if not only_portal:
+        vm_names = names if isinstance(names, list) else [names] if names else data.vm_names
+        packages = data.host_packages
+        if packages:
+            # once for all the VMs, before they start; an unregistered VM fails in its own run, as without packages
+            packages.download(set(vm_names) & set(Vbox().get_vm_names()))
         if (
             (num_processes > 1 and not names and len(data.vm_names) > 1)
             or (num_processes > 1 and isinstance(names, list) and len(names) > 1)
@@ -322,7 +327,7 @@ def _run_old_desktop_tests(
             multiprocess.run(DesktopTest, data, num_processes, 10, headless)
         else:
             data.status_bar = True
-            for vm in Vbox().check_vm_names(names if isinstance(names, list) else [names] if names else data.vm_names):
+            for vm in Vbox().check_vm_names(vm_names):
                 DesktopTest(vm, data).run(headless=headless)
 
         report.get_full(data.version)

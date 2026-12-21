@@ -1,19 +1,30 @@
+import csv
 import json
 import os
 import shutil
 import subprocess
 import sys
+import zipfile
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.request import HTTPRedirectHandler
 
 import pytest
+from vboxwrapper import VirtualMachinException
 
+import tasks
+from frameworks.test_data.paths import LocalPaths
 from frameworks.test_scheduler.config import SchedulerConfig
 from frameworks.test_scheduler.scheduler import TestScheduler as Scheduler
-from tests.desktop_common import DesktopPackages, desktop_packages
+from tests import DesktopTest, DesktopTestData
+from tests.desktop_common import AppImagePackages, DesktopPackages, desktop_packages
 from tests.desktop_puppeteer_tests.tools import PuppeteerTestData
 from tests.desktop_puppeteer_tests.tools.puppeteer_paths import PuppeteerPaths
 from tests.desktop_puppeteer_tests.tools.run_script import RunScript
+from tests.desktop_tests.tools import DesktopTestTools, desktop_test_tools
+from tests.desktop_tests.tools.desktop_paths import DesktopPaths
+from tests.desktop_tests.tools.run_script import RunScript as OldRunScript
 
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = str(REPO / 'desktop_tests_config.json')
@@ -220,3 +231,305 @@ class TestSchedulerPackageTypes:
         assert Scheduler.package_categories['desktop_pp_community'] == 'desktop'
         assert Scheduler.package_categories['desktop_pp_enterprise'] == 'desktop_enterprise'
         assert Scheduler.min_versions['desktop_pp_enterprise'] == '10.0.3.15'
+
+
+class TestOldPackagesData:
+    @pytest.mark.parametrize('package, update_from, install, host_packages, folder', [
+        ('community', None, False, DesktopPackages, VERSION),
+        ('enterprise', None, False, DesktopPackages, f'{VERSION}_enterprise'),
+        ('appimage', None, False, AppImagePackages, f'{VERSION}_appimage'),
+        ('snap', None, True, type(None), f'{VERSION}_snap'),
+        ('flatpak', None, True, type(None), f'{VERSION}_flatpak'),
+        ('community', '10.0.4.10', True, type(None), VERSION),
+    ])
+    def test_who_installs(self, package, update_from, install, host_packages, folder):
+        data = DesktopTestData(version=VERSION, config_path=CONFIG, package=package, update_from=update_from)
+        assert data.install is install
+        assert type(data.host_packages) is host_packages
+        assert Path(data.report_dir).name == folder
+
+    def test_unknown_package(self):
+        with pytest.raises(ValueError, match='Package deb is not one of community, enterprise, snap'):
+            DesktopTestData(version=VERSION, config_path=CONFIG, package='deb')
+
+    def test_missing_app_dir_only_when_the_runner_installs(self, tmp_path):
+        config = _config(tmp_path, '/opt/x', drop_windows=True)
+        with pytest.raises(ValueError, match='packages.community.app_dir.windows is not set'):
+            DesktopTestData(version=VERSION, config_path=config)
+        DesktopTestData(version=VERSION, config_path=config, update_from='10.0.4.10')
+
+
+def _old_script(package, os_name='ubuntu', package_file=None, update_from=None) -> list[str]:
+    data = DesktopTestData(version=VERSION, config_path=CONFIG, package=package, update_from=update_from)
+    paths = DesktopPaths(os_info={'type': 'windows' if 'windows' in os_name else 'linux', 'name': os_name},
+                         remote_user_name='USER')
+    return OldRunScript(test_data=data, paths=paths, package_file=package_file).generate().splitlines()
+
+
+class TestOldRunScriptText:
+    REPORT = f'desktop_testing/reports/ONLYOFFICE/{VERSION}'
+
+    def test_deb_installs_before_open_test(self):
+        deb = 'onlyoffice-desktopeditors_10.0.5-63_amd64.deb'
+        lines = _old_script('community', package_file=deb)
+        assert f'sudo -n dpkg -i /home/USER/scripts/{deb} || ' in '\n'.join(lines)
+        assert lines[-3] == f') 2>&1 | tee /home/USER/scripts/{self.REPORT}/install.log'
+        assert lines[-2] == '[ "${PIPESTATUS[0]}" -eq 0 ] || exit 1'
+        assert lines[-1] == f'invoke open-test -d -v {VERSION} --package community'
+
+    def test_rpm_installs_before_open_test(self):
+        rpm = 'onlyoffice-desktopeditors-enterprise-10.0.5-63.el7.x86_64.rpm'
+        lines = _old_script('enterprise', os_name='fedora', package_file=rpm)
+        assert f'sudo -n rpm -Uvh --replacepkgs /home/USER/scripts/{rpm} || ' in '\n'.join(lines)
+        assert lines[-2] == '[ "${PIPESTATUS[0]}" -eq 0 ] || exit 1'
+        assert lines[-1] == f'invoke open-test -d -v {VERSION} --package enterprise'
+
+    def test_windows_installs_before_open_test(self):
+        exe = 'ONLYOFFICE-DesktopEditors-10.0.5.63-x64.exe'
+        lines = _old_script('community', os_name='windows 10', package_file=exe)
+        script = '\n'.join(lines)
+        assert f"Start-Process -FilePath 'C:/Users/USER/scripts/{exe}'" in script
+        assert f"/LOG={('C:/Users/USER/scripts/' + self.REPORT).replace('/', chr(92))}{chr(92)}setup.log'" in script
+        assert f"StreamWriter('C:/Users/USER/scripts/{self.REPORT}/install.log'" in script
+        assert lines[-2] == 'if (-not $installed) { exit 1 }'
+        assert lines[-1] == f'invoke open-test -d -v {VERSION} --package community'
+
+    def test_vista_chains_the_setup(self):
+        exe = 'ONLYOFFICE-DesktopEditors-XP-10.0.5.63-x64.exe'
+        (script,) = _old_script('community', os_name='windows vista', package_file=exe)
+        assert script.endswith(
+            f'install_requirements.py && "C:\\Users\\USER\\scripts\\{exe}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART '
+            f'&& invoke open-test -d -v {VERSION} --package community'
+        )
+
+    def test_appimage_is_made_executable_and_passed(self):
+        appimage = '/home/USER/scripts/ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64.AppImage'
+        lines = _old_script('appimage', package_file=appimage.rsplit('/', 1)[1])
+        assert lines[-2] == f'chmod +x {appimage}'
+        assert lines[-1] == f'invoke open-test -d -v {VERSION} --package appimage --package-path {appimage}'
+
+    @pytest.mark.parametrize('package, update_from, command', [
+        ('snap', None, f'invoke open-test -d -v {VERSION} --package snap --install'),
+        ('flatpak', None, f'invoke open-test -d -v {VERSION} --package flatpak --install'),
+        ('community', '10.0.4.10', f'invoke open-test -d -v {VERSION} -u 10.0.4.10 --package community --install'),
+        ('enterprise', '10.0.4.10', f'invoke open-test -d -v {VERSION} -u 10.0.4.10 --package enterprise --install'),
+    ])
+    def test_open_test_installs(self, package, update_from, command):
+        lines = _old_script(package, update_from=update_from)
+        assert lines[-2].endswith('install_requirements.py')
+        assert lines[-1] == command
+
+
+@pytest.mark.skipif(not GIT_BASH, reason='needs bash')
+class TestOldInstallGate:
+    DEB = 'onlyoffice-desktopeditors_10.0.5-63_amd64.deb'
+
+    def _run(self, tmp_path, **env) -> tuple[str, str]:
+        app_dir = tmp_path / 'app'
+        app_dir.mkdir()
+        (app_dir / 'DesktopEditors').write_text('#!/bin/sh\n', encoding='utf-8')
+        (app_dir / 'DesktopEditors').chmod(0o755)
+        data = DesktopTestData(version=VERSION, config_path=_config(tmp_path, app_dir.as_posix()))
+        paths = DesktopPaths(os_info={'type': 'linux', 'name': 'ubuntu'}, remote_user_name='USER')
+        paths.remote.report_dir = paths.remote.script_dir = tmp_path.as_posix()
+        commands = OldRunScript(test_data=data, paths=paths, package_file=self.DEB).get_install_package_commands()
+        stubs = STUBS.split('\n', 1)[1]  # the old script has no set -e: its own check stops it
+        body = stubs + '\n'.join(commands) + '\necho open-test runs\n'
+        result = subprocess.run([BASH, '-c', body], capture_output=True, text=True, env={**os.environ, **env})
+        log = tmp_path / data.title / VERSION / OldRunScript.install_log_name
+        return result.stdout, log.read_text(encoding='utf-8')
+
+    def test_installed_package_runs_open_test(self, tmp_path):
+        out, log = self._run(tmp_path, PKG_VERSION='10.0.5-63')
+        assert 'open-test runs' in out and 'installed: onlyoffice-desktopeditors 10.0.5-63' in log
+
+    def test_failed_install_skips_open_test(self, tmp_path):
+        out, log = self._run(tmp_path, PKG_VERSION='', INSTALL_CODE='1')
+        assert 'open-test runs' not in out
+        assert log.strip().splitlines()[-1] == f'|ERROR| dpkg failed to install {self.DEB}'
+
+
+def _rows(report_path: str) -> list[dict]:
+    with open(report_path, encoding='utf-8') as file:
+        return list(csv.DictReader(file, delimiter='\t'))
+
+
+def _old_tools(tmp_path, monkeypatch, package='community', os_name='ubuntu') -> DesktopTestTools:
+    monkeypatch.setattr(desktop_test_tools, 'VboxMachine',
+                        lambda name: SimpleNamespace(name=name, os_name=os_name, os_type='linux'))
+    monkeypatch.setattr(DesktopPackages, 'packages_dir', str(tmp_path / 'packages'))
+    data = DesktopTestData(version=VERSION, config_path=CONFIG, package=package)
+    data.report_dir = str(tmp_path / 'reports')
+    return DesktopTestTools(vm_name='Ubuntu24', test_data=data)
+
+
+class TestOldPackageStatuses:
+    def test_package_not_on_host_is_cant_get_package(self, tmp_path, monkeypatch):
+        tools = _old_tools(tmp_path, monkeypatch)
+        assert not tools.check_package_downloaded()
+        assert _rows(tools.report.path)[-1]['Exit_code'] == 'CANT_GET_PACKAGE'
+
+    @pytest.mark.parametrize('package', ['community', 'appimage'])
+    def test_os_with_no_package_is_package_not_exists(self, tmp_path, monkeypatch, package):
+        tools = _old_tools(tmp_path, monkeypatch, package=package, os_name='debian 12 bookworm arm64')
+        assert not tools.check_package_downloaded()
+        assert _rows(tools.report.path)[-1]['Exit_code'] == 'PACKAGE_NOT_EXISTS'
+
+    def test_package_on_host(self, tmp_path, monkeypatch):
+        tools = _old_tools(tmp_path, monkeypatch, package='appimage')
+        path = Path(tools.packages.local_path(tools.package_url))
+        assert path.name == 'ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64.AppImage'
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'appimage')
+        assert tools.check_package_downloaded()
+
+    def test_vm_does_not_start_without_its_package(self, tmp_path, monkeypatch):
+        tools = _old_tools(tmp_path, monkeypatch)
+        test = DesktopTest('Ubuntu24', tools.data)
+        monkeypatch.setattr(test.test_tools, 'check_package_exists', lambda: True)
+        monkeypatch.setattr(test.test_tools, 'run_test', lambda headless: pytest.fail('the VM started'))
+        test.run()
+        assert _rows(test.test_tools.report.path)[-1]['Exit_code'] == 'CANT_GET_PACKAGE'
+
+    def _run_test(self, tools, monkeypatch, install_log=None) -> None:
+        def download_report(path_from, path_to):
+            Path(path_to).mkdir(parents=True, exist_ok=True)
+            if install_log:
+                Path(path_to, OldRunScript.install_log_name).write_text(install_log, encoding='utf-8')
+
+        tools.test_tools = SimpleNamespace(
+            run_vm=lambda headless: None,
+            run_test_on_vm=lambda upload_files, create_test_dir: None,
+            download_report=download_report,
+        )
+        for name in ('initialize_libs', 'get_upload_files', 'get_test_dirs', '_get_remote_report_path'):
+            monkeypatch.setattr(tools, name, lambda: [])
+        tools.run_test(headless=True)
+
+    def test_failed_install_is_not_installed(self, tmp_path, monkeypatch):
+        tools = _old_tools(tmp_path, monkeypatch)
+        self._run_test(tools, monkeypatch, '|INFO| package: x.deb\n|ERROR| dpkg failed to install x.deb\n')
+        assert _rows(tools.report.path)[-1]['Exit_code'] == 'NOT_INSTALLED'
+
+    def test_no_report_without_install_error_is_retried(self, tmp_path, monkeypatch):
+        tools = _old_tools(tmp_path, monkeypatch)
+        with pytest.raises(VirtualMachinException, match='produced no report'):
+            self._run_test(tools, monkeypatch, '|INFO| installed: onlyoffice-desktopeditors 10.0.5-63\n')
+
+
+class TestOldHostDownload:
+    """desktop-test --old: the host downloads the packages of the registered VMs once, before any VM starts."""
+
+    def _run(self, monkeypatch, package, update_from_version=None) -> list:
+        calls = []
+        monkeypatch.chdir(REPO)
+        monkeypatch.setattr(tasks, 'Vbox', lambda: SimpleNamespace(
+            get_vm_names=lambda: ['Ubuntu24', 'Windows10', 'Fedora43'], check_vm_names=lambda names: names))
+        monkeypatch.setattr(tasks, 'DesktopTest', lambda vm, data: SimpleNamespace(
+            run=lambda headless: calls.append(('run', vm))))
+        monkeypatch.setattr(tasks, 'DesktopReport', lambda report_path: SimpleNamespace(
+            get_full=lambda version: None, get_error_vm_list=lambda: [], get_missing_vm_names=lambda names: []))
+        monkeypatch.setattr(DesktopPackages, 'download', lambda self, vm_names: calls.append(
+            ('download', type(self).__name__, sorted(vm_names))))
+        tasks._run_old_desktop_tests(
+            version=VERSION, name=['Ubuntu24', 'Windows10', 'Unregistered'], processes=1, telegram=False,
+            headless=True, package=package, detailed_telegram=False, connect_portal=False, only_portal=False,
+            update_from_version=update_from_version, custom_config=False, retest=False, open_retries=None,
+        )
+        return calls
+
+    @pytest.mark.parametrize('package, packages', [('community', 'DesktopPackages'), ('appimage', 'AppImagePackages')])
+    def test_download_before_the_vms(self, monkeypatch, package, packages):
+        assert self._run(monkeypatch, package) == [
+            ('download', packages, ['Ubuntu24', 'Windows10']),
+            ('run', 'Ubuntu24'), ('run', 'Windows10'), ('run', 'Unregistered'),
+        ]
+
+    @pytest.mark.parametrize('package, update_from_version', [('snap', None), ('flatpak', None), ('community', '10.0.4.10')])
+    def test_no_download_when_open_test_installs(self, monkeypatch, package, update_from_version):
+        assert [call[0] for call in self._run(monkeypatch, package, update_from_version)] == ['run'] * 3
+
+
+def _appimages() -> AppImagePackages:
+    return AppImagePackages(DesktopTestData(version=VERSION, config_path=CONFIG, package='appimage'))
+
+
+class TestAppImage:
+    @pytest.mark.parametrize('key, name', [
+        ('debian', 'ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64'),
+        ('suse', 'ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64'),
+        ('debian-arm64', 'ONLYOFFICE_DesktopEditors-10.0.5-63-arm64'),
+        ('win', None), (None, None),
+    ])
+    def test_artifact_name(self, key, name):
+        assert _appimages().url(key) == name
+
+    def test_newest_unexpired_artifact_of_the_name(self, monkeypatch):
+        # the API filters by the exact name, newest first (seen on the API on 2026-12-21)
+        artifacts = {
+            'ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64': [{'id': 3, 'expired': True}, {'id': 2, 'expired': False}],
+            'ONLYOFFICE_DesktopEditors-10.0.5-63-arm64': [{'id': 1, 'expired': True}],
+        }
+        asked = []
+
+        def get(self, path):
+            asked.append(path)
+            return {'artifacts': artifacts[path.split('name=')[1].split('&')[0]]}
+
+        monkeypatch.setattr(AppImagePackages, '_get', get)
+        packages = _appimages()
+        assert packages.find_artifact(packages.url('debian'))['id'] == 2
+        assert packages.find_artifact(packages.url('debian-arm64')) is None
+        assert asked[0] == '/actions/artifacts?name=ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64&per_page=100'
+
+    def test_one_download_for_all_x86_64_vms(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(DesktopPackages, 'packages_dir', str(tmp_path))
+        os_names = {'Ubuntu24': 'ubuntu', 'Fedora43': 'fedora', 'OpenSUSE15': 'opensuse', 'Windows10': 'windows 10'}
+        monkeypatch.setattr(desktop_packages, 'VboxMachine', lambda name: SimpleNamespace(os_name=os_names[name]))
+        downloaded = []
+        monkeypatch.setattr(AppImagePackages, '_download', lambda self, url, path: downloaded.append(url))
+        _appimages().download(os_names)
+        assert downloaded == ['ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64']
+
+    def _artifact(self, tmp_path, monkeypatch, members: dict, size_change: int = 0) -> tuple[AppImagePackages, str]:
+        archive = tmp_path / 'artifact.zip'
+        with zipfile.ZipFile(archive, 'w') as zip_file:
+            for name, data in members.items():
+                zip_file.writestr(name, data)
+        monkeypatch.setattr(DesktopPackages, 'packages_dir', str(tmp_path / 'packages'))
+        monkeypatch.setattr(AppImagePackages, '_request', staticmethod(lambda url: url))
+        monkeypatch.setattr(AppImagePackages, 'find_artifact', lambda self, name: {
+            'archive_download_url': archive.as_uri(), 'size_in_bytes': archive.stat().st_size + size_change,
+        })
+        return _appimages(), 'ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64'
+
+    def test_download_unpacks_the_appimage_of_the_build_and_arch(self, tmp_path, monkeypatch):
+        packages, name = self._artifact(tmp_path, monkeypatch, {
+            'ONLYOFFICE_Desktop_Editors-10.0.5-630.glibc2.17-x86_64.AppImage': b'other build',
+            'ONLYOFFICE_Desktop_Editors-10.0.5-63.glibc2.17-aarch64.AppImage': b'arm64',
+            # a member name is never a host path: even one with .. is written to the path of the runner
+            '../../ONLYOFFICE_Desktop_Editors-10.0.5-63.glibc2.17-x86_64.AppImage': b'x86_64',
+        })
+        path = Path(packages.local_path(name))
+        packages._download(name, str(path))
+        assert path.read_bytes() == b'x86_64'
+        assert [p.name for p in path.parent.iterdir()] == [path.name]  # the zip is deleted
+        assert sorted(p.name for p in tmp_path.iterdir()) == ['artifact.zip', 'packages']
+
+    def test_short_artifact_leaves_no_appimage(self, tmp_path, monkeypatch):
+        packages, name = self._artifact(tmp_path, monkeypatch, {
+            'ONLYOFFICE_Desktop_Editors-10.0.5-63.glibc2.17-x86_64.AppImage': b'x86_64',
+        }, size_change=1)
+        path = Path(packages.local_path(name))
+        with pytest.raises(OSError, match='bytes of ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64'):
+            packages._download(name, str(path))
+        assert list(path.parent.iterdir()) == []
+
+    def test_token_is_not_sent_to_the_redirect(self, tmp_path, monkeypatch):
+        token = tmp_path / 'token'
+        token.write_text('secret\n', encoding='utf-8')
+        monkeypatch.setattr(LocalPaths, 'github_token', str(token))
+        request = AppImagePackages._request(f'{AppImagePackages.repo_api}/actions/artifacts/1/zip')
+        assert request.get_header('Authorization') == 'Bearer secret'
+        redirect = HTTPRedirectHandler().redirect_request(request, None, 302, 'Found', {}, 'https://storage.example/a.zip')
+        assert redirect.get_header('Authorization') is None

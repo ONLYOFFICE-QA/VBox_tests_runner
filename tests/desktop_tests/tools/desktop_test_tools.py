@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from os.path import join, isfile
+from os.path import basename, join, isfile
 from typing import Optional
 
 from rich import print
@@ -33,6 +33,7 @@ class DesktopTestTools:
         self.package_checker = PackageURLChecker()
         self.__package_name: Optional[str] = None
         self.__package_report: Optional[CSVReport] = None
+        self.packages = self.data.host_packages
 
     @property
     def package_name(self) -> str:
@@ -46,12 +47,27 @@ class DesktopTestTools:
             self.__package_report = self.package_checker.get_report(self.data.version.without_build)
         return self.__package_report
 
+    @property
+    def package_url(self) -> Optional[str]:
+        """What the host downloads for this VM (DesktopTestData.host_packages): the installer URL, the AppImage artifact."""
+        return self.packages.url(self.package_name)
+
     def run_test(self, headless: bool) -> None:
         self.test_tools.run_vm(headless=headless)
         self.initialize_libs()
         self.test_tools.run_test_on_vm(upload_files=self.get_upload_files(), create_test_dir=self.get_test_dirs())
         self.test_tools.download_report(path_from=self._get_remote_report_path(), path_to=self.report.dir)
         if not self.report.exists() or self.report.column_is_empty("Os"):
+            install_error = self._install_error()
+            if install_error:
+                # the package did not install and open-test did not start: another attempt ends the same way
+                print(f"[bold red]|ERROR|{self.vm.name}| {install_error}")
+                self.report.write(
+                    version=self.data.version,
+                    vm_name=self.vm.name,
+                    exit_code=self.portal_data.test_status.not_installed
+                )
+                return
             raise VirtualMachinException(f"|ERROR|{self.vm.name}| The test on the VM produced no report: {self.report.path}")
         self.report.insert_vm_name(self.vm.name)
         if self.data.send_screenshots:
@@ -86,16 +102,31 @@ class DesktopTestTools:
         Check if the package is incompatible with Windows (snap, appimage, flatpak)
         :return: True if the package is compatible with Windows, False otherwise
         """
-        incompatible_packages = {
-            'snap': self.data.snap,
-            'appimage': self.data.appimage,
-            'flatpak': self.data.flatpak
-        }
-        for package, is_enabled in incompatible_packages.items():
-            if self.is_windows and is_enabled:
-                print(f"[cyan]|INFO|{self.vm.name}| Package {package} is not compatible with Windows")
-                return False
+        if self.is_windows and self.data.package in ('snap', 'appimage', 'flatpak'):
+            print(f"[cyan]|INFO|{self.vm.name}| Package {self.data.package} is not compatible with Windows")
+            return False
         return True
+
+    def check_package_downloaded(self) -> bool:
+        """
+        When the host downloads the package (DesktopTestData.host_packages): whether it has the one of this VM.
+        If not, the VM does not start: an OS with no package gets a PACKAGE_NOT_EXISTS row (as in the puppeteer
+        tests), a failed download a CANT_GET_PACKAGE row.
+        """
+        if not self.packages:
+            return True
+        if not self.package_url:
+            self.handle_package_not_exists()
+            return False
+        if isfile(self.packages.local_path(self.package_url)):
+            return True
+        print(f"[bold red]|ERROR|{self.vm.name}| The package was not downloaded to the host: {self.package_url}")
+        self.report.write(
+            version=self.data.version,
+            vm_name=self.vm.name,
+            exit_code=self.portal_data.test_status.cant_get_package
+        )
+        return False
 
     def handle_package_not_exists(self):
         print(f"[bold red]|ERROR|{self.vm.name}| Package {self.package_name} is not exists")
@@ -114,12 +145,18 @@ class DesktopTestTools:
         )
 
     def get_upload_files(self) -> list:
+        package = self.packages.local_path(self.package_url) if self.packages else None
+        package_file = basename(package) if package else None
         files = [
             (self.data.token_file, self.paths.remote.tg_token_file),
             (self.data.chat_id_file, self.paths.remote.tg_chat_id_file),
-            (RunScript(test_data=self.data, paths=self.paths).create(), self.paths.remote.script_path),
+            (
+                RunScript(test_data=self.data, paths=self.paths, package_file=package_file).create(),
+                self.paths.remote.script_path
+            ),
             # the config holds the VM password: it goes to the VMs only when asked for (--custom-config)
-            (self.data.config_path if self.data.custom_config_mode else None, self.paths.remote.custom_config_path)
+            (self.data.config_path if self.data.custom_config_mode else None, self.paths.remote.custom_config_path),
+            (package, self.paths.remote.package_path(package_file) if package else None)
         ]
         optional_files = [
             (self.paths.local.proxy_config, self.paths.remote.proxy_config_file),
@@ -148,7 +185,16 @@ class DesktopTestTools:
         )
 
     def _get_remote_report_path(self) -> str:
-        return f"{self.paths.remote.report_dir}/{self.data.title}/{self.data.version}"
+        return self.paths.remote.version_report_dir(self.data.title, self.data.version)
+
+    def _install_error(self) -> Optional[str]:
+        """The last ``|ERROR|`` line of the install step of the run script (RunScript.install_log_name), if any."""
+        install_log = join(self.report.dir, RunScript.install_log_name)
+        if not isfile(install_log):
+            return None
+        with open(install_log, encoding='utf-8', errors='replace') as file:
+            errors = [line.strip() for line in file if '|ERROR|' in line]
+        return errors[-1] if errors else None
 
     def _initialize_report(self):
         report_file = join(self.data.report_dir, self.vm.name, f"{self.data.version}_{self.data.title}_report.csv")

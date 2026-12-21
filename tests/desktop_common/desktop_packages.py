@@ -61,7 +61,7 @@ class DesktopPackages:
         """
         Download the installers of these VMs, each once. A file left by an earlier run of the build is used again,
         the folders of other builds are deleted. A failed download is printed and the run goes on: the VMs of that
-        installer get an error row (PuppeteerTestTools.check_package_downloaded).
+        installer get an error row (check_package_downloaded of the test tools).
         """
         urls = sorted({url for url in (self.url(self.key(VboxMachine(name).os_name)) for name in vm_names) if url})
         # shortcut: runs of two builds at once would delete each other's installers; the scheduler runs one at a time
