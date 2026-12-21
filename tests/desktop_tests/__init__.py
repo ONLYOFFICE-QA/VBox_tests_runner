@@ -8,6 +8,7 @@ from .appimage_packages import AppImagePackages
 from .install_commands import install_commands
 from .desktop_editor_testing import DesktopReport, DesktopTest, DesktopTestData, run_old_desktop_tests
 from .puppeteer import DesktopPuppeteerTest, PuppeteerRepo, PuppeteerReport, PuppeteerTestData, run_puppeteer_tests
+from .desktop_test_flags import check_desktop_test_flags
 
 __all__ = [
     "DesktopPackages",
@@ -22,4 +23,5 @@ __all__ = [
     "PuppeteerTestData",
     "run_old_desktop_tests",
     "run_puppeteer_tests",
+    "check_desktop_test_flags",
 ]
