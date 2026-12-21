@@ -36,7 +36,7 @@ from tests import (
     PuppeteerTestData,
     PuppeteerRepo,
     PuppeteerReport,
-    PuppeteerPackages,
+    DesktopPackages,
 )
 
 @task
@@ -386,7 +386,7 @@ def _run_puppeteer_tests(
             suite=None if data.test_path else data.suite,
         )
         if data.package:
-            PuppeteerPackages(data).download(data.vm_names)
+            DesktopPackages(data).download(data.vm_names)
 
         if num_processes > 1 and len(data.vm_names) > 1:
             data.status_bar = False

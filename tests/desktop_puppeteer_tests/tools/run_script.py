@@ -5,6 +5,8 @@ from typing import Optional
 
 from host_tools import File
 
+from ...desktop_common import install_commands
+
 from .puppeteer_paths import PuppeteerPaths
 from .puppeteer_test_data import PuppeteerTestData
 
@@ -206,56 +208,15 @@ class RunScript:
         return self.data.app_dir('windows' if self.is_ps1 else 'linux')
 
     def get_install_commands(self) -> list[str]:
-        """
-        Install the uploaded installer and check that the tested build is installed where the config says, so run.py
-        never runs another build. A failed step stops with an ``|ERROR|`` line (PowerShell: throws).
-        Linux: dpkg or rpm, strict about dependencies: the VM snapshot must have them (on 2026-12-20 most deb
-        snapshots still lack some, e.g. fonts-crosextra-carlito, gstreamer1.0-plugins-ugly). The version is read
-        from the package database, since starting the app here would leave it running without the debug port
-        run.py needs.
-        Windows: the Inno setup in its silent mode that shows no message box (a box would hang the run), its exit
-        code, the file version of DesktopEditors.exe and PackageEdition of the registry; an app it left running is
-        stopped.
-        """
-        installer = self._path.remote.package_path(self.package_file)
-        version = self.data.version
-        if self.is_ps1:
-            edition = self.data.package.capitalize()
-            install_log = f"{self._path.remote.out_dir}/install.log".replace('/', '\\')
-            return [
-                f"Write-RunLog '|INFO| package: {self.package_file}'",
-                f"$setup = Start-Process -FilePath '{installer}' -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "
-                f"'/NORESTART', '/LOG={install_log}' -Wait -PassThru -ErrorAction Stop",
-                "Get-Process DesktopEditors, editors -ErrorAction SilentlyContinue | "
-                "Stop-Process -Force -ErrorAction SilentlyContinue",
-                "$fileVersion = [regex]::Match(\"$((Get-Item "
-                f"'{self.app_dir}/DesktopEditors.exe' -ErrorAction SilentlyContinue).VersionInfo.FileVersion)\", "
-                "'\\d+\\.\\d+\\.\\d+\\.\\d+').Value",
-                "$edition = (Get-ItemProperty 'HKLM:\\SOFTWARE\\ONLYOFFICE\\DesktopEditors' "
-                "-ErrorAction SilentlyContinue).PackageEdition",
-                "Write-RunLog \"|INFO| installer exit code $($setup.ExitCode), DesktopEditors.exe $fileVersion, "
-                "PackageEdition $edition\"",
-                f"if ($setup.ExitCode -or $fileVersion -ne '{version}' -or $edition -ne '{edition}') {{ "
-                f"throw '{edition} {version} is not installed in {self.app_dir} "
-                f"(packages.{self.data.package}.app_dir.windows of the config)' }}",
-            ]
-        name = 'onlyoffice-desktopeditors' + ('-enterprise' if self.data.package == 'enterprise' else '')
-        expected = f"{version.without_build}-{version.build}"
-        if self.package_file.endswith('.deb'):
-            install = f"sudo -n dpkg -i {installer}"
-            query = f"dpkg-query -W -f='${{Version}}' {name}"
-        else:
-            install = f"sudo -n rpm -Uvh --replacepkgs {installer}"
-            query = f"rpm -q --qf '%{{VERSION}}-%{{RELEASE}}' {name}"
-        return [
-            f'echo "|INFO| package: {self.package_file}"',
-            f'{install} || {{ echo "|ERROR| {install.split()[2]} failed to install {self.package_file}"; exit 1; }}',
-            f"v=$({query} 2>&1) || true",
-            f'echo "|INFO| installed: {name} $v"',
-            f'case "$v" in {expected}|{expected}.*) ;; *) echo "|ERROR| {name} {expected} is not installed"; exit 1;; esac',
-            f'test -x "{self.app_dir}/DesktopEditors" || {{ echo "|ERROR| no {self.app_dir}/DesktopEditors: '
-            f'packages.{self.data.package}.app_dir.linux of the config"; exit 1; }}',
-        ]
+        """The install steps of desktop_common.install_commands, with the setup log of Windows in ``out/``."""
+        return install_commands(
+            is_ps1=self.is_ps1,
+            installer=self._path.remote.package_path(self.package_file),
+            version=self.data.version,
+            package=self.data.package,
+            app_dir=self.app_dir,
+            setup_log=f"{self._path.remote.out_dir}/install.log",
+        )
 
     def get_copy_app_log_command(self) -> str:
         """

@@ -14,7 +14,8 @@ from .desktop_puppeteer_tests import DesktopPuppeteerTest
 from .desktop_puppeteer_tests import PuppeteerTestData
 from .desktop_puppeteer_tests import PuppeteerRepo
 from .desktop_puppeteer_tests import PuppeteerReport
-from .desktop_puppeteer_tests import PuppeteerPackages
+
+from .desktop_common import DesktopPackages
 
 __all__ = [
     "BuilderTests",
@@ -29,5 +30,5 @@ __all__ = [
     "PuppeteerTestData",
     "PuppeteerRepo",
     "PuppeteerReport",
-    "PuppeteerPackages",
+    "DesktopPackages",
 ]

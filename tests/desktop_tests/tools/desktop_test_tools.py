@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
-from os.path import join, isfile, dirname, realpath
+from os.path import join, isfile
 from typing import Optional
 
 from rich import print
 
-from host_tools import File
 from host_tools.utils import Dir
 
 from frameworks.VboxMachine import VboxMachine
@@ -15,6 +14,8 @@ from frameworks.package_checker.check_packages import PackageURLChecker
 from frameworks.test_data import PortalData
 
 from vboxwrapper import VirtualMachinException
+
+from ...desktop_common import DesktopPackages
 
 from .desktop_paths import DesktopPaths
 from .desktop_report import DesktopReport
@@ -32,18 +33,11 @@ class DesktopTestTools:
         self.package_checker = PackageURLChecker()
         self.__package_name: Optional[str] = None
         self.__package_report: Optional[CSVReport] = None
-        self.__packages_config: Optional[dict] = None
-
-    @property
-    def packages_config(self) -> dict:
-        if self.__packages_config is None:
-            self.__packages_config = self._load_packages_config()
-        return self.__packages_config
 
     @property
     def package_name(self) -> str:
         if self.__package_name is None:
-            self.__package_name = self._get_package_name(os_name=self.vm.os_name)
+            self.__package_name = DesktopPackages.key(self.vm.os_name)
         return self.__package_name
 
     @property
@@ -171,24 +165,3 @@ class DesktopTestTools:
         if 'windows' in self.vm.os_type:
             return TestToolsWindows(vm=self.vm, test_data=self.data)
         return TestToolsLinux(vm=self.vm, test_data=self.data)
-
-    def _load_packages_config(self) -> dict:
-        """
-        Load packages configuration from JSON file
-        :param self: DesktopTestTools instance
-        :return: Packages configuration dictionary
-        """
-        config_path = join(dirname(realpath(__file__)), './packages_config.json')
-        return File.read_json(config_path)
-
-    def _get_package_name(self, os_name: str) -> Optional[str]:
-        """
-        Get the package name for the current OS
-        :param packages_config: Packages configuration dictionary
-        :param os_name: Name of the OS
-        :return: Package name string
-        """
-        for os_family, os_list in self.packages_config.get('os_family', {}).items():
-            if os_name in os_list:
-                return os_family
-        return None

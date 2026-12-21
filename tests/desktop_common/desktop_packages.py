@@ -11,37 +11,36 @@ from rich import print
 
 from frameworks.VboxMachine import VboxMachine
 from frameworks.package_checker.check_packages import PackageURLChecker
-
-from .puppeteer_paths import PuppeteerLocalPaths
-from .puppeteer_test_data import PuppeteerTestData
+from frameworks.test_data.paths import LocalPaths
 
 
-class PuppeteerPackages:
+class DesktopPackages:
     """
-    Installers (deb, rpm, exe) of a ``--package`` run: the package of a VM by its OS type, its URL in the package
-    checker templates, and one download per installer on the host before the VMs start. Each VM gets its installer
-    uploaded with the run script.
+    Installers (deb, rpm, exe) of a ``--package`` run of the desktop tests (puppeteer and ``--old``): the package of
+    a VM by its OS type, its URL in the package checker templates, and one download per installer on the host before
+    the VMs start. Each VM gets its installer uploaded with the run script.
+
+    :param data: test data with ``version`` (VersionHandler) and ``package_category`` (category of the templates)
     """
 
-    # shortcut: the OS families of the old desktop tests, read from their folder until the two suites share code
-    packages_config: str = join(
-        dirname(dirname(dirname(realpath(__file__)))), 'desktop_tests', 'tools', 'packages_config.json'
-    )
+    packages_config: str = join(dirname(realpath(__file__)), 'packages_config.json')
+    packages_dir: str = join(LocalPaths.tmp_dir, 'packages')
+    """Installers of ``--package`` runs, downloaded once per build into ``<packages_dir>/<build>``."""
 
-    def __init__(self, data: PuppeteerTestData):
+    def __init__(self, data):
         self.data = data
         self.checker = PackageURLChecker()
 
     @property
     def version_dir(self) -> str:
         """Host folder of the installers of the tested build."""
-        return join(PuppeteerLocalPaths.packages_dir, str(self.data.version))
+        return join(self.packages_dir, str(self.data.version))
 
     @classmethod
     def key(cls, os_name: str) -> Optional[str]:
         """
         Package name of the templates (``debian``, ``rhel``, ``suse``, ``win``...) for the OS name of a VM
-        (VboxMachine.os_name), the same way the old desktop tests take it; None for an OS with no package.
+        (VboxMachine.os_name); None for an OS with no package.
         """
         for os_family, os_list in File.read_json(cls.packages_config).get('os_family', {}).items():
             if os_name in os_list:
@@ -66,10 +65,10 @@ class PuppeteerPackages:
         """
         urls = sorted({url for url in (self.url(self.key(VboxMachine(name).os_name)) for name in vm_names) if url})
         # shortcut: runs of two builds at once would delete each other's installers; the scheduler runs one at a time
-        if isdir(PuppeteerLocalPaths.packages_dir):
-            for name in listdir(PuppeteerLocalPaths.packages_dir):
+        if isdir(self.packages_dir):
+            for name in listdir(self.packages_dir):
                 if name != basename(self.version_dir):
-                    rmtree(join(PuppeteerLocalPaths.packages_dir, name), ignore_errors=True)
+                    rmtree(join(self.packages_dir, name), ignore_errors=True)
 
         for url in urls:
             path = self.local_path(url)

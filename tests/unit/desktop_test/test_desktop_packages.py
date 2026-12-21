@@ -10,9 +10,9 @@ import pytest
 
 from frameworks.test_scheduler.config import SchedulerConfig
 from frameworks.test_scheduler.scheduler import TestScheduler as Scheduler
-from tests.desktop_puppeteer_tests.tools import PuppeteerPackages, PuppeteerTestData
-from tests.desktop_puppeteer_tests.tools import puppeteer_packages
-from tests.desktop_puppeteer_tests.tools.puppeteer_paths import PuppeteerLocalPaths, PuppeteerPaths
+from tests.desktop_common import DesktopPackages, desktop_packages
+from tests.desktop_puppeteer_tests.tools import PuppeteerTestData
+from tests.desktop_puppeteer_tests.tools.puppeteer_paths import PuppeteerPaths
 from tests.desktop_puppeteer_tests.tools.run_script import RunScript
 
 REPO = Path(__file__).resolve().parents[3]
@@ -68,7 +68,7 @@ class TestPackageOfVm:
         ('other linux', None), ('debian 12 bookworm arm64', None),
     ])
     def test_key(self, os_name, key):
-        assert PuppeteerPackages.key(os_name) == key
+        assert DesktopPackages.key(os_name) == key
 
     @pytest.mark.parametrize('package, key, file', [
         ('enterprise', 'debian', 'onlyoffice-desktopeditors-enterprise_10.0.5-63_amd64.deb'),
@@ -79,11 +79,11 @@ class TestPackageOfVm:
         ('community', 'win-arm64', 'ONLYOFFICE-DesktopEditors-10.0.5.63-arm64.exe'),
     ])
     def test_url(self, package, key, file):
-        packages = PuppeteerPackages(PuppeteerTestData(version=VERSION, config_path=CONFIG, package=package))
+        packages = DesktopPackages(PuppeteerTestData(version=VERSION, config_path=CONFIG, package=package))
         assert packages.url(key).rsplit('/', 1)[-1] == file
 
     def test_no_url_without_key(self):
-        packages = PuppeteerPackages(PuppeteerTestData(version=VERSION, config_path=CONFIG, package='community'))
+        packages = DesktopPackages(PuppeteerTestData(version=VERSION, config_path=CONFIG, package='community'))
         assert packages.url(None) is None
 
 
@@ -92,24 +92,24 @@ class TestDownload:
         source = tmp_path / 'src.deb'
         source.write_bytes(b'x' * 3000)
         target = tmp_path / 'out' / 'pkg.deb'
-        PuppeteerPackages._download(source.as_uri(), str(target))
+        DesktopPackages._download(source.as_uri(), str(target))
         assert target.read_bytes() == source.read_bytes()
 
     def test_short_download_leaves_no_file(self, tmp_path, monkeypatch):
         class Short(BytesIO):
             headers = {'Content-Length': '10'}
 
-        monkeypatch.setattr(puppeteer_packages, 'urlopen', lambda url, timeout: Short(b'12345'))
+        monkeypatch.setattr(desktop_packages, 'urlopen', lambda url, timeout: Short(b'12345'))
         target = tmp_path / 'pkg.deb'
         with pytest.raises(OSError, match='got 5 of 10 bytes'):
-            PuppeteerPackages._download('https://example/pkg.deb', str(target))
+            DesktopPackages._download('https://example/pkg.deb', str(target))
         assert not target.exists()
 
     def test_one_download_per_installer(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(PuppeteerLocalPaths, 'packages_dir', str(tmp_path))
+        monkeypatch.setattr(DesktopPackages, 'packages_dir', str(tmp_path))
         (tmp_path / '10.0.5.62').mkdir()
         os_names = {'Ubuntu22': 'ubuntu', 'Debian12': 'debian', 'Fedora42': 'fedora', 'Other': 'other linux'}
-        monkeypatch.setattr(puppeteer_packages, 'VboxMachine', lambda name: type('Vm', (), {'os_name': os_names[name]}))
+        monkeypatch.setattr(desktop_packages, 'VboxMachine', lambda name: type('Vm', (), {'os_name': os_names[name]}))
         downloaded = []
 
         def fake_download(url, path):
@@ -117,8 +117,8 @@ class TestDownload:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
             Path(path).write_bytes(b'deb')
 
-        monkeypatch.setattr(PuppeteerPackages, '_download', staticmethod(fake_download))
-        packages = PuppeteerPackages(PuppeteerTestData(version=VERSION, config_path=CONFIG, package='community'))
+        monkeypatch.setattr(DesktopPackages, '_download', staticmethod(fake_download))
+        packages = DesktopPackages(PuppeteerTestData(version=VERSION, config_path=CONFIG, package='community'))
         packages.download(os_names)
         packages.download(os_names)  # the second run of the build finds the files
         assert sorted(downloaded) == ['onlyoffice-desktopeditors-10.0.5-63.el7.x86_64.rpm',
