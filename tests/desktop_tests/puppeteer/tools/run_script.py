@@ -1,17 +1,13 @@
 # -*- coding: utf-8 -*-
-from os.path import splitext
-from tempfile import gettempdir
 from typing import Optional
 
-from host_tools import File
-
-from ...install_commands import install_commands
+from ...desktop_run_script_base import DesktopRunScriptBase
 
 from .puppeteer_paths import PuppeteerPaths
 from .puppeteer_test_data import PuppeteerTestData
 
 
-class RunScript:
+class RunScript(DesktopRunScriptBase):
     """
     Builds the script executed on the VM: unpacks the Dep.Tests archive uploaded from the host (``puppeteer`` and
     ``tools``), creates a venv - run.py installs its python packages with ``python -m pip`` itself (safe_import) -
@@ -19,7 +15,7 @@ class RunScript:
     (``nativeOptions.version``) and runs ``npm install`` itself, so the VM needs Node.js with npm and internet access.
 
     With a package (``package_file``, the installer uploaded next to the script), the script installs it first
-    (``get_install_commands``) and run.py runs the installed app from ``nativeOptions.appDir`` instead of
+    (``get_guarded_install_commands``) and run.py runs the installed app from ``nativeOptions.appDir`` instead of
     downloading the build.
 
     The setup steps stop the script on the first error. Whatever run.py ends with, ``puppeteer/out`` (with the
@@ -32,10 +28,7 @@ class RunScript:
     run_log_name: str = 'vm_run.log'
 
     def __init__(self, test_data: PuppeteerTestData, paths: PuppeteerPaths, package_file: Optional[str] = None):
-        self.data = test_data
-        self._path = paths
-        self.package_file = package_file
-        self.is_ps1 = self._path.remote.run_script_name.endswith('.ps1')
+        super().__init__(test_data, paths, package_file)
         if not self.is_ps1 and not self._path.remote.run_script_name.endswith('.sh'):
             raise ValueError(f"Unsupported run script for puppeteer tests: {self._path.remote.run_script_name}")
 
@@ -56,10 +49,7 @@ class RunScript:
             self.get_exit_on_error_command(),
             'exit $code' if self.is_ps1 else 'exit "$code"',
         ]
-        return '\n'.join(line.strip() for line in filter(None, commands))
-
-    def get_shebang(self) -> str:
-        return '' if self.is_ps1 else '#!/bin/bash'
+        return self._join(commands)
 
     def get_fail_fast_command(self) -> str:
         """bash stops on a failed step; pipefail gives a pipeline the exit code of its command, not of tee."""
@@ -84,11 +74,6 @@ class RunScript:
         if self.is_ps1:
             return f"Set-Location -Path '{dir_path}' -ErrorAction Stop"
         return f"cd {dir_path}"
-
-    def get_create_dir_command(self, dir_path: str) -> str:
-        if self.is_ps1:
-            return f"New-Item -ItemType Directory -Force -Path '{dir_path}' -ErrorAction Stop | Out-Null"
-        return f"mkdir -p {dir_path}"
 
     def get_venv_python(self) -> str:
         if self.is_ps1:
@@ -159,41 +144,28 @@ class RunScript:
         """
         run.py with its output both in the script log and in ``out/vm_run.log`` (UTF-8), its exit code in ``code``.
         A failure of run.py does not stop the script: ``out`` is packed for the host anyway.
-        PowerShell 5.1 wraps each stderr line of a native command into an error record (``"$line"`` keeps the line
-        only), and its Tee-Object writes UTF-16: the log is written with a StreamWriter.
         With a package, the install steps write to the same log first, and run.py runs only when they succeed;
         otherwise ``code`` is 1 and the last line of the log says why.
         """
         log_file = f"{self._path.remote.out_dir}/{self.run_log_name}"
+        setup_log = f"{self._path.remote.out_dir}/install.log"
         command = ' '.join(self.get_run_py_args())
         if self.is_ps1:
             run = [f"{command} 2>&1 | ForEach-Object {{ Write-RunLog $_ }}", "$code = $LASTEXITCODE"]
             if self.package_file:
                 run = [
                     "$code = 1",
-                    "$installed = $false",
-                    "try {",
-                    *self.get_install_commands(),
-                    "$installed = $true",
-                    "} catch { Write-RunLog \"|ERROR| package install: $_\" }",
+                    *self.get_guarded_install_commands(setup_log, log_file),
                     "if ($installed) {",
                     *run,
                     "}",
                 ]
-            return [
-                f"$log = New-Object System.IO.StreamWriter('{log_file}', $false, (New-Object System.Text.UTF8Encoding($false)))",
-                "function Write-RunLog($line) { $log.WriteLine(\"$line\"); $log.Flush(); \"$line\" }",
-                *run,
-                "$log.Close()",
-            ]
+            return self.get_logged_commands(log_file, run)
         if not self.package_file:
             return ['set +e', f"{command} 2>&1 | tee {log_file}", 'code=${PIPESTATUS[0]}', 'set -e']
         return [
             'set +e',
-            '(',
-            'set -e',
-            *self.get_install_commands(),
-            f") 2>&1 | tee {log_file}",
+            *self.get_guarded_install_commands(setup_log, log_file),
             'code=${PIPESTATUS[0]}',
             'if [ "$code" -eq 0 ]; then',
             f"{command} 2>&1 | tee -a {log_file}",
@@ -201,22 +173,6 @@ class RunScript:
             'fi',
             'set -e',
         ]
-
-    @property
-    def app_dir(self) -> Optional[str]:
-        """Folder of the installed app on this VM (packages.<package>.app_dir of the config)."""
-        return self.data.app_dir('windows' if self.is_ps1 else 'linux')
-
-    def get_install_commands(self) -> list[str]:
-        """The install steps of desktop_tests.install_commands, with the setup log of Windows in ``out/``."""
-        return install_commands(
-            is_ps1=self.is_ps1,
-            installer=self._path.remote.package_path(self.package_file),
-            version=self.data.version,
-            package=self.data.package,
-            app_dir=self.app_dir,
-            setup_log=f"{self._path.remote.out_dir}/install.log",
-        )
 
     def get_copy_app_log_command(self) -> str:
         """
@@ -255,14 +211,6 @@ class RunScript:
             *self.data.run_options,
             '--config_params', *[f'"{param}"' for param in config_params],
         ]
-
-    def get_save_path(self) -> str:
-        return File.unique_name(gettempdir(), extension=splitext(self._path.remote.run_script_name)[1])
-
-    def create(self) -> str:
-        save_path = self.get_save_path()
-        File.write(save_path, self.generate(), newline='')
-        return save_path
 
     def _call(self, executable: str) -> str:
         return f"& '{executable}'" if self.is_ps1 else executable

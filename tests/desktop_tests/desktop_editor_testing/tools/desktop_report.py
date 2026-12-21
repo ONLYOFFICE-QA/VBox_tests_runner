@@ -1,86 +1,42 @@
 # -*- coding: utf-8 -*-
 import concurrent.futures
 import re
-from os.path import isfile, basename
-from os.path import dirname
+from os.path import basename
 from typing import Optional
 
 import pandas as pd
-from host_tools.utils import Dir
 from rich import print
 from rich.console import Console
 
-from host_tools import File, HostInfo
+from host_tools import File
 from frameworks.report import Report
 from telegram import Telegram
 
 from frameworks.report_portal import PortalManager
-from frameworks.test_data import PortalData
+
+from ...desktop_report_base import DesktopReportBase
 
 
-class DesktopReport:
+class DesktopReport(DesktopReportBase):
+    status_column = 'Exit_code'
+    ok_statuses = ('Passed',)
+    vm_report_suffix = '_report.csv'
+    columns = ['Os', 'Vm_name', 'Version', 'Test_name', 'Package_name', 'Exit_code']
+    line_terminator = '\r\n'  # as csv.writer writes on every host; pandas' default is os.linesep
 
     def __init__(self, report_path: str):
-        self.path = report_path
-        self.dir = dirname(self.path)
+        super().__init__(report_path)
         self.report = Report()
         self.console = Console()
-        self.portal_data = PortalData()
-        self.host = HostInfo()
-        Dir.create(self.dir, stdout=False)
 
-    def write(self, version: str, vm_name: str, exit_code: str) -> None:
-        self._write_titles() if not isfile(self.path) else ...
-        self._writer(mode='a', message=[vm_name, vm_name, str(version), 'NONE', exit_code, exit_code])
+    def read(self) -> pd.DataFrame:
+        return self.report.read(self.path)
 
     def get_total_count(self, column_name: str) -> int:
-        return self.report.total_count(self.report.read(self.path), column_name)
-
-
-    def get_error_vm_list(self) -> list[str]:
-        if not isfile(self.path):
-            raise FileNotFoundError(f"[red]|ERROR| Report not found: {self.path}")
-
-        df = self.report.read(self.path)
-        return df[df['Exit_code'] != 'Passed']['Vm_name'].unique()
-
-    def get_reported_vm_names(self, df: Optional[pd.DataFrame] = None) -> list[str]:
-        """
-        Returns VM names from the report.
-        :param df: Optional report DataFrame.
-        :return: List of VM names.
-        """
-        if df is None:
-            if not isfile(self.path):
-                raise FileNotFoundError(f"[red]|ERROR| Report not found: {self.path}")
-            df = self.report.read(self.path)
-
-        if df.empty or 'Vm_name' not in df.columns:
-            return []
-
-        vm_names = df['Vm_name'].dropna().astype(str).map(str.strip)
-        return self._unique_preserve_order([name for name in vm_names if name])
-
-    def get_missing_vm_names(self, expected_vm_names: list[str], df: Optional[pd.DataFrame] = None) -> list[str]:
-        """
-        Returns expected VM names missing in the report.
-        :param expected_vm_names: List of expected VM names.
-        :param df: Optional report DataFrame.
-        :return: List of missing VM names.
-        """
-        if not expected_vm_names:
-            return []
-
-        expected_clean = [str(name).strip() for name in expected_vm_names if name]
-        if not expected_clean:
-            return []
-
-        reported_vm_names = set(self.get_reported_vm_names(df=df))
-        missing_vm_names = [name for name in expected_clean if name not in reported_vm_names]
-        return self._unique_preserve_order(missing_vm_names)
+        return self.report.total_count(self.read(), column_name)
 
     def get_full(self, version: str) -> str:
-        File.delete(self.path, stdout=False) if isfile(self.path) else ...
+        File.delete(self.path, stdout=False) if self.exists() else ...
         self.report.merge(
             File.get_paths(self.dir, name_include=f"{version}", extension='csv'),
             self.path
@@ -94,9 +50,7 @@ class DesktopReport:
         )
 
     def column_is_empty(self, column_name: str) -> bool:
-        if not self.report.read(self.path)[column_name].count() or not isfile(self.path):
-            return True
-        return False
+        return not self.read()[column_name].count()
 
     def _get_version(self, df):
         """
@@ -127,7 +81,7 @@ class DesktopReport:
         raise ValueError(f"Version not found in report or filename: {self.path}")
 
     def send_to_report_portal(self, project_name: str, packege_name: str):
-        df = self.report.read(self.path).dropna(how='all')
+        df = self.read().dropna(how='all')
         version = self._get_version(df)
 
         if df.empty:
@@ -180,31 +134,19 @@ class DesktopReport:
     def _get_os_name(row: pd.Series) -> str:
         return f"{row['Os']} (VM: {row['Vm_name']})"
 
-    def exists(self) -> bool:
-        return isfile(self.path)
-
-    def send_to_tg(self, data) -> None:
+    def _send_to_tg(self, data) -> None:
         """
         Send report to Telegram.
         :param data: DesktopTestData instance.
-        :param expected_vm_names: List of expected VM names to validate report completeness.
         :return: None
         """
-        if not isfile(self.path):
-            return print(f"[red]|ERROR| Report for sending to telegram not exists: {self.path}")
-
         update_info = f"{data.update_from} -> " if data.update_from else ""
-        df = self.report.read(self.path)
+        df = self.read()
 
         main_result_line = self._get_overall_result(df)
-        package_not_exists_os = self._get_os_list_by_status(df, self.portal_data.test_status.not_exists_package)
-        failed_create_vm_os = self._get_os_list_by_status(df, self.portal_data.test_status.failed_create_vm)
-
-        missing_vm_names = (
-            self.get_missing_vm_names(data.vm_names, df=df)
-            if data.vm_names
-            else []
-        )
+        package_not_exists_os = self.vm_names_by_status(df, self.portal_data.test_status.not_exists_package)
+        failed_create_vm_os = self.vm_names_by_status(df, self.portal_data.test_status.failed_create_vm)
+        missing_vm_names = self.get_missing_vm_names(data.vm_names, df=df)
 
         caption_parts = [
             f"{data.title} desktop editor tests completed on version: `{update_info}{data.version}`\n\n",
@@ -221,7 +163,7 @@ class DesktopReport:
             caption_parts.append(f"Missing VMs in report: `{', '.join(missing_vm_names)}`\n\n")
 
         caption_parts.append(f"Number of tested Os: `{self.get_total_count('Exit_code')}`\n")
-        caption_parts.append(f"Host: `{self.host.name(pretty=True)} {self.host.arch}`")
+        caption_parts.append(self.host_line())
         caption = ''.join(caption_parts)
         tg = Telegram(token=data.tg_token, chat_id=data.tg_chat_id)
         tg.send_document(self.path, caption=caption)
@@ -237,7 +179,7 @@ class DesktopReport:
 
         :param data: DesktopTestData instance.
         """
-        if not isfile(self.path):
+        if not self.exists():
             return print(f"[red]|ERROR| Report not found for sending screenshots: {self.path}")
 
         screenshots = File.get_paths(self.dir, extension='.png')
@@ -245,7 +187,7 @@ class DesktopReport:
             print(f"[yellow]|WARNING| No screenshots to send in {self.dir}")
             return
 
-        _df = self.report.read(self.path)
+        _df = self.read()
         vm_name = _df['Vm_name'].iloc[0] if not _df.empty else basename(self.dir)
         results = self._get_overall_result(_df)
 
@@ -265,47 +207,13 @@ class DesktopReport:
             caption=caption
         )
 
-    def _get_os_list_by_status(self, df: pd.DataFrame, status: str):
-        """
-        Returns a list of OS names where Exit_code matches the given status.
-        :param status: The status to filter by.
-        :return: List of OS names.
-        """
-        filtered_df = df[df['Exit_code'] == status]
-        return list(filtered_df['Vm_name'].unique()) if not filtered_df.empty else []
-
     def _get_overall_result(self, df: pd.DataFrame):
         """
-        Returns overall test result status for all except PACKAGE_NOT_EXISTS.
+        Returns overall test result status for all rows except PACKAGE_NOT_EXISTS and FAILED_CREATE_VM.
         :return: String with test result status.
         """
-        results = df[
-            (df['Exit_code'] != self.portal_data.test_status.not_exists_package) &
-            (df['Exit_code'] != self.portal_data.test_status.failed_create_vm)
-        ]
-        return 'All tests passed' if not results.empty and results['Exit_code'].eq('Passed').all() else 'Some tests have errors'
-
-    def _writer(self, mode: str, message: list, delimiter='\t', encoding='utf-8'):
-        self.report.write(self.path, mode, message, delimiter, encoding)
-
-    def _write_titles(self):
-        self._writer(mode='w', message=['Os', 'Vm_name', 'Version', 'Test_name', 'Package_name', 'Exit_code'])
-
-    @staticmethod
-    def _unique_preserve_order(items: list[str]) -> list[str]:
-        """
-        Remove duplicates while preserving order.
-        :param items: List of items.
-        :return: Unique list.
-        """
-        result = []
-        seen = set()
-        for item in items:
-            if item in seen:
-                continue
-            seen.add(item)
-            result.append(item)
-        return result
+        results = self._tested_rows(df)
+        return self._result_text(not results.empty and results['Exit_code'].eq('Passed').all())
 
     @staticmethod
     def _get_thread_result(future):

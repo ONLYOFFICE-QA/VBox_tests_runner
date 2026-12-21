@@ -4,10 +4,9 @@ from os.path import join
 from typing import List, Optional
 
 from rich import print
-from vboxwrapper import Vbox
 
-from ... import multiprocessing as multiprocess
-from ..desktop_packages import DesktopPackages
+from ..desktop_test_base import run_on_vms
+from ..desktop_test_data_base import CONFIG_FILE
 from .desktop_puppeteer_tests import DesktopPuppeteerTest
 from .tools import PuppeteerRepo, PuppeteerReport, PuppeteerTestData
 
@@ -26,17 +25,15 @@ def run_puppeteer_tests(
     """The Dep.Tests/puppeteer tests on DesktopEditors (run.py --host native) on the VMs, and their report."""
     data = PuppeteerTestData(
         version=version,
-        config_path=join(getcwd(), "desktop_tests_config.json"),
+        config_path=join(getcwd(), CONFIG_FILE),
         suite=suite,
         test_path=test_path,
-        telegram=telegram,
         package=package,
     )
-    if names:
-        data.vm_names = names if isinstance(names, list) else [names]
+    data.use_vm_names(names)
 
     if not only_report:
-        data.vm_names = list(Vbox().check_vm_names(data.vm_names))
+        data.check_vm_names()
         PuppeteerRepo(
             dep_test_repo=data.dep_test_repo,
             pp_files_repo=data.pp_files_repo,
@@ -47,19 +44,7 @@ def run_puppeteer_tests(
             document_formats_branch=data.document_formats_branch,
             suite=None if data.test_path else data.suite,
         )
-        if data.package:
-            DesktopPackages(data).download(data.vm_names)
-
-        if num_processes > 1 and len(data.vm_names) > 1:
-            data.status_bar = False
-            multiprocess.run(DesktopPuppeteerTest, data, num_processes, 10, headless)
-        else:
-            data.status_bar = True
-            for vm in data.vm_names:
-                try:
-                    DesktopPuppeteerTest(vm, data).run(headless=headless)
-                except Exception as e:
-                    print(f"[red]|ERROR|{vm}| {e}")
+        run_on_vms(DesktopPuppeteerTest, data, num_processes, headless)
 
     report = PuppeteerReport(data.full_report_path)
     if not report.get_full(str(data.version)):
@@ -69,11 +54,4 @@ def run_puppeteer_tests(
     if telegram:
         report.send_to_tg(data=data)
 
-    error_vms = report.get_error_vm_list()
-    missing_vm_names = report.get_missing_vm_names(data.vm_names)
-    if missing_vm_names:
-        print(f"[red]|ERROR| The following VMs are missing in the report: {missing_vm_names}")
-    if error_vms:
-        print(f"[red]|ERROR| Tests for the following VMs have errors: {error_vms}")
-    elif not missing_vm_names:
-        print("[green]All tests passed![/]")
+    report.print_summary(data.vm_names)

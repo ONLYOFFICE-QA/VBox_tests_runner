@@ -4,6 +4,7 @@ from typing import Optional
 from invoke import Exit
 
 from .desktop_editor_testing import DesktopTestData
+from .desktop_packages import LINUX_ONLY_PACKAGES
 from .puppeteer import PuppeteerTestData
 
 PUPPETEER_PACKAGES: tuple = PuppeteerTestData.packages
@@ -27,5 +28,5 @@ def check_desktop_test_flags(old: bool, package: Optional[str], puppeteer_flags:
         )
     if package is not None and package not in packages:
         raise Exit(f"--package {package}: the {mode} tests take {', '.join(packages) or 'no --package'}", code=1)
-    if old and old_flags.get('update_from_version') and package in ('snap', 'appimage', 'flatpak'):
+    if old and old_flags.get('update_from_version') and package in LINUX_ONLY_PACKAGES:
         raise Exit(f"--update-from-version: not with --package {package}, only community and enterprise", code=1)

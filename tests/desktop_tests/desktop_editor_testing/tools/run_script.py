@@ -1,16 +1,8 @@
 # -*- coding: utf-8 -*-
-from os.path import splitext
-from typing import Optional
-
-from host_tools import File
-from tempfile import gettempdir
-
-from ...install_commands import install_commands
-
-from .desktop_paths import DesktopPaths
+from ...desktop_run_script_base import DesktopRunScriptBase
 
 
-class RunScript:
+class RunScript(DesktopRunScriptBase):
     """
     Builds the script executed on the VM: clones desktop_editor_testing, makes its venv and runs ``invoke open-test``.
 
@@ -23,14 +15,6 @@ class RunScript:
 
     install_log_name: str = 'install.log'
 
-    def __init__(self, test_data, paths: DesktopPaths, package_file: Optional[str] = None):
-        self.data = test_data
-        self._path = paths
-        self.package_file = package_file
-        self.is_ps1 = self._path.remote.run_script_name.endswith('.ps1')
-        self.is_bat = self._path.remote.run_script_name.endswith('.bat')
-        self.is_windows = self.is_bat or self.is_ps1
-
     def generate(self) -> str:
         commands = [
             self.get_shebang(),
@@ -42,8 +26,7 @@ class RunScript:
             *self.get_install_package_commands(),
             self.generate_run_test_cmd()
         ]
-        script_content = [line.strip() for line in filter(None, commands)]
-        return ' && '.join(script_content) if self.is_bat else '\n'.join(script_content)
+        return self._join(commands)
 
     @staticmethod
     def get_change_dir_command(dir_path: str) ->str:
@@ -54,11 +37,6 @@ class RunScript:
 
     def get_install_requirements_command(self) -> str:
         return f"{self.get_python()} {self._path.remote.python_requirements}"
-
-    def get_shebang(self) -> str:
-        if self.is_windows:
-            return ''
-        return '#!/bin/bash'
 
     def get_python(self) -> str:
         if self.is_windows:
@@ -78,11 +56,6 @@ class RunScript:
         branch = f"{('-b ' + self.data.branch) if self.data.branch else ''}".strip()
         return f"git clone {branch} {self.data.desktop_testing_url} {self._path.remote.desktop_testing_path}"
 
-    @property
-    def package_path(self) -> Optional[str]:
-        """The uploaded package on the VM."""
-        return self._path.remote.package_path(self.package_file) if self.package_file else None
-
     def get_install_package_commands(self) -> list[str]:
         if not self.package_file:
             return []
@@ -96,35 +69,14 @@ class RunScript:
 
         log_dir = self._path.remote.version_report_dir(self.data.title, self.data.version)
         log_file = f"{log_dir}/{self.install_log_name}"
-        commands = install_commands(
-            is_ps1=self.is_ps1,
-            installer=self.package_path,
-            version=self.data.version,
-            package=self.data.package,
-            app_dir=self.data.app_dir('windows' if self.is_ps1 else 'linux'),
-            setup_log=f"{log_dir}/setup.log",
-        )
+        install = self.get_guarded_install_commands(f"{log_dir}/setup.log", log_file)
         if self.is_ps1:
             return [
-                f"New-Item -ItemType Directory -Force -Path '{log_dir}' -ErrorAction Stop | Out-Null",
-                f"$log = New-Object System.IO.StreamWriter('{log_file}', $false, (New-Object System.Text.UTF8Encoding($false)))",
-                "function Write-RunLog($line) { $log.WriteLine(\"$line\"); $log.Flush(); \"$line\" }",
-                "$installed = $false",
-                "try {",
-                *commands,
-                "$installed = $true",
-                "} catch { Write-RunLog \"|ERROR| package install: $_\" }",
-                "$log.Close()",
+                self.get_create_dir_command(log_dir),
+                *self.get_logged_commands(log_file, install),
                 "if (-not $installed) { exit 1 }",
             ]
-        return [
-            f"mkdir -p {log_dir}",
-            "(",
-            "set -e",
-            *commands,
-            f") 2>&1 | tee {log_file}",
-            '[ "${PIPESTATUS[0]}" -eq 0 ] || exit 1',
-        ]
+        return [self.get_create_dir_command(log_dir), *install, '[ "${PIPESTATUS[0]}" -eq 0 ] || exit 1']
 
     def generate_run_test_cmd(self) -> str:
         options = [
@@ -141,11 +93,3 @@ class RunScript:
             ]
 
         return ' '.join(filter(None, options))
-
-    def get_save_path(self) -> str:
-        return File.unique_name(gettempdir(), extension=splitext(self._path.remote.run_script_name)[1])
-
-    def create(self) -> str:
-        save_path = self.get_save_path()
-        File.write(save_path, self.generate(), newline='')
-        return save_path

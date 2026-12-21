@@ -15,8 +15,8 @@ def install_commands(
     """
     Install an uploaded installer (DesktopPackages) on the VM and check that the tested build is installed where the
     config says, so the tests never run another build. A failed step stops with an ``|ERROR|`` line (PowerShell:
-    throws). PowerShell lines log with ``Write-RunLog``, a function of the calling script that writes a line to its
-    log and its output; bash lines echo, the calling script redirects them.
+    throws). PowerShell lines log with ``Write-RunLog`` of DesktopRunScriptBase.get_logged_commands, which writes a line
+    to the script log and its output; bash lines echo, the calling script redirects them.
     Linux: dpkg or rpm, strict about dependencies: the VM snapshot must have them (since the 2026-12-20 merge every
     Linux snapshot has all Depends/Requires of the 10.0.5-63 package, an audit of all 32 VMs). The version is read
     from the package database, since starting the app here would leave it running.
