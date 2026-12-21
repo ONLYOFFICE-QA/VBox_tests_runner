@@ -82,46 +82,116 @@ A project for running tests inside VirtualBox virtual machines.
 
 ## Desktop Tests
 
+One command runs two kinds of desktop tests:
+
+- by default, the Dep.Tests/puppeteer tests (`run.py --host native`) on the
+  portable build, which run.py downloads on each VM, or with `--package` on
+  the installed Community or Enterprise package;
+- with `--old`, the desktop_editor_testing tests.
+
 ### desktop_tests_config.json Parameters
 
-- **branch** _(optional)_:
-  Git branch to download the script from (default: `master`).
+Both kinds of tests:
+
+- **title**:
+  Name in the report file names and messages.
 - **token_file** _(optional)_:
   File name containing the Telegram token,
   located in the `~/.telegram` directory (default: `token`).
 - **chat_id_file** _(optional)_:
   File name containing the Telegram chat ID,
   located in the `~/.telegram` directory (default: `chat`).
+- **report_chat_id_file** _(optional)_:
+  File name of one more chat for the report, in `~/.telegram`.
 - **password** _(optional)_:
-  Password for the virtual machine user.
+  Password for the virtual machine user, when the VM folder has no
+  `password` file.
+- **report_portal.project_name**:
+  Report Portal project of `--connect-portal`.
 - **hosts** _(required)_:
   List of virtual machine names to run tests on.
+- **hosts_arm64** _(optional)_:
+  The list used instead of `hosts` on an arm64 host.
+
+Only `--old`:
+
+- **desktop_script**:
+  Repository of desktop_editor_testing.
+- **branch** _(optional)_:
+  Its branch (default: `master`).
+
+Only the puppeteer tests:
+
+- **dep_test_repo**, **dep_test_branch**:
+  Dep.Tests repository and branch (default: its default branch).
+- **pp_files_repo**, **pp_files_branch**:
+  Repository of the test files and its branch.
+- **document_formats_repo**, **document_formats_branch**:
+  Repository of the format registry and its branch.
+- **suite** _(optional)_:
+  Suite of `test-suites/native/` (default: `daily`).
+- **run_options** _(optional)_:
+  Extra `run.py` options, e.g. `["--rerun-failed"]`.
+- **config_params** _(optional)_:
+  Extra `run.py --config_params` values, e.g. `["testOptions.lang=en-US"]`.
+- **packages** _(required for `--package`)_:
+  `packages.<package>.app_dir.linux` and `.windows`: folder of the installed
+  app on the VM for `community` and `enterprise`, passed to run.py as
+  `nativeOptions.appDir`.
 
 ### Desktop Test Commands
 
 ```bash
-uv run inv desktop-test
+uv run inv desktop-test -v 10.0.5.63
+uv run inv desktop-test --old -v 10.0.5.63
 ```
+
+`desktop-pp-test` is an alias of `desktop-test`.
 
 ### Desktop-test Flags
 
-- `--version` or `-v` _(required)_:
-  Specifies the version of DesktopEditor.
-- `--headless` or `-h` _(optional)_:
-  Runs virtual machines in the background (headless mode).
-- `--processes` or `-p` _(optional)_:
-  Number of threads to run tests in multithreaded mode (default: `1`).
-- `--name` or `-n` _(optional)_:
-  Name of a specific virtual machine to selectively run tests.
-- `--connect-portal` or `-c` _(optional)_:
-  Enables report upload to Report Portal.
-- `--telegram` or `-t` _(optional)_:
-  Send the report to Telegram.
-- `--enterprise` _(optional)_:
-  Test the Enterprise packages (deb, rpm and exe) instead of the Community
-  ones; not together with `--snap`, `--appimage` or `--flatpak`. Reports go to
-  `<version>_enterprise`. The VMs run the `--enterprise` option of
-  desktop_editor_testing (in its master since PR 62).
+| Flag | Short | Tests | What it does |
+| --- | --- | --- | --- |
+| `--version` | `-v` | both | Build, e.g. `10.0.5.63` (required) |
+| `--name` | `-n` | both | One VM or a list like `"['Windows10','Ubuntu22']"` |
+| `--processes` | `-p` | both | VMs at once (default: `1`) |
+| `--telegram` | `-t` | both | Report to Telegram; `--old`: not with `--name` |
+| `--headless` | `-h` | both | Linux VMs without a VirtualBox window |
+| `--package` | `-a` | both | Package to test, see below |
+| `--suite` | `-s` | puppeteer | Suite instead of the one of the config |
+| `--test-path` | `-e` | puppeteer | Path in `puppeteer/tests`, not a suite |
+| `--only-report` | `-o` | puppeteer | Only merge the VM reports and send them |
+| `--old` | `-l` | old | Run the desktop_editor_testing tests |
+| `--detailed-telegram` | `-d` | old | Send screenshots to Telegram |
+| `--connect-portal` | `-c` | old | Send the report to the portal |
+| `--only-portal` | `-y` | old | Only send the existing report to the portal |
+| `--update-from-version` | `-u` | old | Version to update from |
+| `--custom-config` | `-m` | old | Use and upload `custom_config.json` |
+| `--retest` | `-r` | old | Run again the VMs with errors in the report |
+| `--open-retries` | | old | Retries of opening the app |
+
+A flag of the other kind of tests stops the command.
+
+`--package` values:
+
+- puppeteer: `community`, `enterprise`; without `--package`, the portable
+  build. Reports go to `<version>_<package>`.
+  - The host downloads each installer (deb, rpm, exe of the package checker
+    templates) once into `tmp/packages/<version>` and uploads it to the VMs
+    that need it. The VM package comes from the VirtualBox OS type, as in
+    `--old`; an OS with no package gets a `PACKAGE_NOT_EXISTS` row.
+  - On the VM the script installs it before run.py: `dpkg -i` or
+    `rpm -Uvh`, strict about dependencies; on Windows the setup with
+    `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` and its log in `out/install.log`.
+    It then checks that the tested build is installed in `app_dir`.
+    A failed step skips run.py and its error is the last line of
+    `out/vm_run.log` and of the report row.
+- `--old`: `community` (default), `enterprise`, `snap`, `appimage`, `flatpak`.
+  Reports go to `<version>_<package>`, Community to `<version>`.
+  Enterprise packages exist only as deb, rpm and exe.
+
+The scheduler runs `desktop_pp_community` and `desktop_pp_enterprise` after
+`core` (`scheduler_config.json`).
 
 ---
 

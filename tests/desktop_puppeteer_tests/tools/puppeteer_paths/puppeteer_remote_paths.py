@@ -22,3 +22,7 @@ class PuppeteerRemotePaths(RemotePaths):
         # tree of out/ intact and takes one copy instead of one per file
         self.out_archive_dir: str = self._join_path(self.script_dir, 'out_archive')
         self.out_archive: str = self._join_path(self.out_archive_dir, PuppeteerLocalPaths.out_archive_name)
+
+    def package_path(self, file_name: str) -> str:
+        """Where the installer of a ``--package`` run is uploaded."""
+        return self._join_path(self.script_dir, file_name)

@@ -124,7 +124,8 @@ class DesktopTestTools:
             (self.data.token_file, self.paths.remote.tg_token_file),
             (self.data.chat_id_file, self.paths.remote.tg_chat_id_file),
             (RunScript(test_data=self.data, paths=self.paths).create(), self.paths.remote.script_path),
-            (self.data.config_path, self.paths.remote.custom_config_path)
+            # the config holds the VM password: it goes to the VMs only when asked for (--custom-config)
+            (self.data.config_path if self.data.custom_config_mode else None, self.paths.remote.custom_config_path)
         ]
         optional_files = [
             (self.paths.local.proxy_config, self.paths.remote.proxy_config_file),
