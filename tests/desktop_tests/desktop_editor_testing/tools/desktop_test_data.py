@@ -9,7 +9,8 @@ from host_tools import File, HostInfo
 from frameworks.VersionHandler import VersionHandler
 from frameworks.test_data.TestData import TestData
 
-from ...desktop_common import AppImagePackages, DesktopPackages
+from ...appimage_packages import AppImagePackages
+from ...desktop_packages import DesktopPackages
 
 from .desktop_paths import DesktopLocalPaths
 from .desktop_report import DesktopReport

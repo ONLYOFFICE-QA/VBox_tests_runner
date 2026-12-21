@@ -5,7 +5,7 @@ from typing import Optional
 from host_tools import File
 from tempfile import gettempdir
 
-from ...desktop_common import install_commands
+from ...install_commands import install_commands
 
 from .desktop_paths import DesktopPaths
 
@@ -15,7 +15,7 @@ class RunScript:
     Builds the script executed on the VM: clones desktop_editor_testing, makes its venv and runs ``invoke open-test``.
 
     With ``package_file``, the package the host downloaded and uploaded next to the script (DesktopTestData
-    .host_packages), the script first installs it (community, enterprise: desktop_common.install_commands, the
+    .host_packages), the script first installs it (community, enterprise: desktop_tests.install_commands, the
     output in ``install_log_name`` of the report folder; a failed install exits before open-test) or makes it
     executable (appimage, passed as ``--package-path``). Without it open-test installs the package itself when
     DesktopTestData.install says so (``--install``).

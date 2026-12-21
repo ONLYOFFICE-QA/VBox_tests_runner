@@ -6,16 +6,15 @@ from .builder_tests import BuilderReportSender
 from .desktop_tests import DesktopTest
 from .desktop_tests import DesktopTestData
 from .desktop_tests import DesktopReport
+from .desktop_tests import DesktopPuppeteerTest
+from .desktop_tests import PuppeteerTestData
+from .desktop_tests import PuppeteerRepo
+from .desktop_tests import PuppeteerReport
+from .desktop_tests import DesktopPackages
 
 from .conversion_tests import ConversionTests
 from .conversion_tests import ConversionTestData
 
-from .desktop_puppeteer_tests import DesktopPuppeteerTest
-from .desktop_puppeteer_tests import PuppeteerTestData
-from .desktop_puppeteer_tests import PuppeteerRepo
-from .desktop_puppeteer_tests import PuppeteerReport
-
-from .desktop_common import DesktopPackages
 
 __all__ = [
     "BuilderTests",

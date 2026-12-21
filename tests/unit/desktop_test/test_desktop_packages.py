@@ -18,13 +18,13 @@ from frameworks.test_data.paths import LocalPaths
 from frameworks.test_scheduler.config import SchedulerConfig
 from frameworks.test_scheduler.scheduler import TestScheduler as Scheduler
 from tests import DesktopTest, DesktopTestData
-from tests.desktop_common import AppImagePackages, DesktopPackages, desktop_packages
-from tests.desktop_puppeteer_tests.tools import PuppeteerTestData
-from tests.desktop_puppeteer_tests.tools.puppeteer_paths import PuppeteerPaths
-from tests.desktop_puppeteer_tests.tools.run_script import RunScript
-from tests.desktop_tests.tools import DesktopTestTools, desktop_test_tools
-from tests.desktop_tests.tools.desktop_paths import DesktopPaths
-from tests.desktop_tests.tools.run_script import RunScript as OldRunScript
+from tests.desktop_tests import AppImagePackages, DesktopPackages, desktop_packages
+from tests.desktop_tests.puppeteer.tools import PuppeteerTestData
+from tests.desktop_tests.puppeteer.tools.puppeteer_paths import PuppeteerPaths
+from tests.desktop_tests.puppeteer.tools.run_script import RunScript
+from tests.desktop_tests.desktop_editor_testing.tools import DesktopTestTools, desktop_test_tools
+from tests.desktop_tests.desktop_editor_testing.tools.desktop_paths import DesktopPaths
+from tests.desktop_tests.desktop_editor_testing.tools.run_script import RunScript as OldRunScript
 
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = str(REPO / 'desktop_tests_config.json')

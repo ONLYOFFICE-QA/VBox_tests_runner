@@ -15,7 +15,7 @@ from frameworks.test_data import PortalData
 
 from vboxwrapper import VirtualMachinException
 
-from ...desktop_common import DesktopPackages
+from ...desktop_packages import DesktopPackages
 
 from .desktop_paths import DesktopPaths
 from .desktop_report import DesktopReport

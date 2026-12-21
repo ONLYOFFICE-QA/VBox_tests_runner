@@ -14,7 +14,7 @@ from frameworks.package_checker.report import CSVReport
 from frameworks.test_data import PortalData
 from frameworks.test_tools import TestTools, TestToolsWindows, TestToolsLinux
 
-from ...desktop_common import DesktopPackages
+from ...desktop_packages import DesktopPackages
 
 from .puppeteer_paths import PuppeteerPaths, PuppeteerLocalPaths
 from .puppeteer_report import PuppeteerReport

@@ -5,7 +5,7 @@ from typing import Optional
 
 from host_tools import File
 
-from ...desktop_common import install_commands
+from ...install_commands import install_commands
 
 from .puppeteer_paths import PuppeteerPaths
 from .puppeteer_test_data import PuppeteerTestData
@@ -208,7 +208,7 @@ class RunScript:
         return self.data.app_dir('windows' if self.is_ps1 else 'linux')
 
     def get_install_commands(self) -> list[str]:
-        """The install steps of desktop_common.install_commands, with the setup log of Windows in ``out/``."""
+        """The install steps of desktop_tests.install_commands, with the setup log of Windows in ``out/``."""
         return install_commands(
             is_ps1=self.is_ps1,
             installer=self._path.remote.package_path(self.package_file),

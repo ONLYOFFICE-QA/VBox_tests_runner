@@ -1,11 +1,23 @@
 # -*- coding: utf-8 -*-
-from .tools import DesktopReport, DesktopTestData
-from .desktop_tests import DesktopTest
-from .. import multiprocessing
+"""
+Desktop Editors tests on the VMs: ``puppeteer`` (Dep.Tests/puppeteer, the default of desktop-test) and
+``desktop_editor_testing`` (ONLYOFFICE-QA/desktop_editor_testing, desktop-test --old), and the code both share.
+"""
+from .desktop_packages import DesktopPackages
+from .appimage_packages import AppImagePackages
+from .install_commands import install_commands
+from .desktop_editor_testing import DesktopReport, DesktopTest, DesktopTestData
+from .puppeteer import DesktopPuppeteerTest, PuppeteerRepo, PuppeteerReport, PuppeteerTestData
 
 __all__ = [
+    "DesktopPackages",
+    "AppImagePackages",
+    "install_commands",
     "DesktopReport",
     "DesktopTest",
-    "multiprocessing",
-    "DesktopTestData"
+    "DesktopTestData",
+    "DesktopPuppeteerTest",
+    "PuppeteerRepo",
+    "PuppeteerReport",
+    "PuppeteerTestData",
 ]
