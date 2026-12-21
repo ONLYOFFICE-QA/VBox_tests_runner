@@ -13,6 +13,11 @@ from frameworks.VboxMachine import VboxMachine
 from frameworks.package_checker.check_packages import PackageURLChecker
 from frameworks.test_data.paths import LocalPaths
 
+INSTALLER_PACKAGES: tuple = ('community', 'enterprise')
+"""--package values whose deb, rpm or exe the host downloads and the run script installs."""
+LINUX_ONLY_PACKAGES: tuple = ('snap', 'appimage', 'flatpak')
+"""--old --package values for Linux only, without --update-from-version."""
+
 
 class DesktopPackages:
     """

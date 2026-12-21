@@ -5,7 +5,7 @@ from invoke import Exit
 
 import tasks
 from frameworks.test_scheduler.config import SchedulerConfig
-from tests import DesktopTestData, PuppeteerTestData
+from tests import DesktopTestData, PuppeteerTestData, check_desktop_test_flags
 
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = str(REPO / 'desktop_tests_config.json')
@@ -16,7 +16,7 @@ def _check(old=False, package=None, **flags):
     old_flags = {name: flags.get(name) for name in (
         'detailed_telegram', 'connect_portal', 'only_portal', 'update_from_version', 'custom_config', 'retest',
         'open_retries')}
-    tasks._check_desktop_test_flags(old=old, package=package, puppeteer_flags=puppeteer, old_flags=old_flags)
+    check_desktop_test_flags(old=old, package=package, puppeteer_flags=puppeteer, old_flags=old_flags)
 
 
 class TestDesktopTestFlags:

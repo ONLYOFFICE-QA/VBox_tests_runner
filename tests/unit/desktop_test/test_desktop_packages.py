@@ -11,18 +11,20 @@ from types import SimpleNamespace
 from urllib.request import HTTPRedirectHandler
 
 import pytest
-from vboxwrapper import VirtualMachinException
+from vboxwrapper import VboxException, VirtualMachinException
 
-import tasks
+from tests.desktop_tests.desktop_editor_testing import desktop_run
 from frameworks.test_data.paths import LocalPaths
 from frameworks.test_scheduler.config import SchedulerConfig
 from frameworks.test_scheduler.scheduler import TestScheduler as Scheduler
 from tests import DesktopTest, DesktopTestData
-from tests.desktop_tests import AppImagePackages, DesktopPackages, desktop_packages
-from tests.desktop_tests.puppeteer.tools import PuppeteerTestData
+from tests.desktop_tests import (
+    AppImagePackages, DesktopPackages, desktop_packages, desktop_test_base, desktop_test_data_base,
+    desktop_test_tools_base)
+from tests.desktop_tests.puppeteer.tools import PuppeteerReport, PuppeteerTestData
 from tests.desktop_tests.puppeteer.tools.puppeteer_paths import PuppeteerPaths
 from tests.desktop_tests.puppeteer.tools.run_script import RunScript
-from tests.desktop_tests.desktop_editor_testing.tools import DesktopTestTools, desktop_test_tools
+from tests.desktop_tests.desktop_editor_testing.tools import DesktopReport, DesktopTestTools
 from tests.desktop_tests.desktop_editor_testing.tools.desktop_paths import DesktopPaths
 from tests.desktop_tests.desktop_editor_testing.tools.run_script import RunScript as OldRunScript
 
@@ -355,7 +357,7 @@ def _rows(report_path: str) -> list[dict]:
 
 
 def _old_tools(tmp_path, monkeypatch, package='community', os_name='ubuntu') -> DesktopTestTools:
-    monkeypatch.setattr(desktop_test_tools, 'VboxMachine',
+    monkeypatch.setattr(desktop_test_tools_base, 'VboxMachine',
                         lambda name: SimpleNamespace(name=name, os_name=os_name, os_type='linux'))
     monkeypatch.setattr(DesktopPackages, 'packages_dir', str(tmp_path / 'packages'))
     data = DesktopTestData(version=VERSION, config_path=CONFIG, package=package)
@@ -418,21 +420,40 @@ class TestOldPackageStatuses:
 
 
 class TestOldHostDownload:
-    """desktop-test --old: the host downloads the packages of the registered VMs once, before any VM starts."""
+    """
+    desktop-test --old: --name is checked, then the host downloads the packages of the registered VMs once, before
+    any VM starts. The config hosts are checked only by a serial run, after the download.
+    """
 
-    def _run(self, monkeypatch, package, update_from_version=None) -> list:
-        calls = []
+    def _run(self, monkeypatch, package, update_from_version=None, names=('Ubuntu24', 'Windows10'), fail=(),
+             num_processes=1, calls=None) -> list:
+        calls = [] if calls is None else calls
         monkeypatch.chdir(REPO)
-        monkeypatch.setattr(tasks, 'Vbox', lambda: SimpleNamespace(
-            get_vm_names=lambda: ['Ubuntu24', 'Windows10', 'Fedora43'], check_vm_names=lambda names: names))
-        monkeypatch.setattr(tasks, 'DesktopTest', lambda vm, data: SimpleNamespace(
-            run=lambda headless: calls.append(('run', vm))))
-        monkeypatch.setattr(tasks, 'DesktopReport', lambda report_path: SimpleNamespace(
-            get_full=lambda version: None, get_error_vm_list=lambda: [], get_missing_vm_names=lambda names: []))
+
+        def check_vm_names(vm_names):
+            for name in vm_names:
+                if name not in ('Ubuntu24', 'Windows10', 'Fedora43'):
+                    raise VboxException(f"The Virtual Machine {name} not exists")
+            return vm_names
+
+        def run(vm, headless):
+            calls.append(('run', vm))
+            if vm in fail:
+                raise VirtualMachinException(f"{vm} failed")
+
+        for module in (desktop_test_data_base, desktop_test_base):
+            monkeypatch.setattr(module, 'Vbox', lambda: SimpleNamespace(
+                get_vm_names=lambda: ['Ubuntu24', 'Windows10', 'Fedora43'], check_vm_names=check_vm_names))
+        monkeypatch.setattr(desktop_test_base.multiprocess, 'run', lambda test_class, data, *args: calls.append(
+            ('parallel', list(data.vm_names))))
+        monkeypatch.setattr(desktop_run, 'DesktopTest', lambda vm, data: SimpleNamespace(
+            run=lambda headless: run(vm, headless)))
+        monkeypatch.setattr(desktop_run, 'DesktopReport', lambda report_path: SimpleNamespace(
+            get_full=lambda version: None, print_summary=lambda vm_names: calls.append(('summary', vm_names))))
         monkeypatch.setattr(DesktopPackages, 'download', lambda self, vm_names: calls.append(
             ('download', type(self).__name__, sorted(vm_names))))
-        tasks._run_old_desktop_tests(
-            version=VERSION, name=['Ubuntu24', 'Windows10', 'Unregistered'], processes=1, telegram=False,
+        desktop_run.run_old_desktop_tests(
+            version=VERSION, names=names and list(names), num_processes=num_processes, telegram=False,
             headless=True, package=package, detailed_telegram=False, connect_portal=False, only_portal=False,
             update_from_version=update_from_version, custom_config=False, retest=False, open_retries=None,
         )
@@ -442,12 +463,59 @@ class TestOldHostDownload:
     def test_download_before_the_vms(self, monkeypatch, package, packages):
         assert self._run(monkeypatch, package) == [
             ('download', packages, ['Ubuntu24', 'Windows10']),
-            ('run', 'Ubuntu24'), ('run', 'Windows10'), ('run', 'Unregistered'),
+            ('run', 'Ubuntu24'), ('run', 'Windows10'), ('summary', ['Ubuntu24', 'Windows10']),
         ]
 
     @pytest.mark.parametrize('package, update_from_version', [('snap', None), ('flatpak', None), ('community', '10.0.4.10')])
     def test_no_download_when_open_test_installs(self, monkeypatch, package, update_from_version):
-        assert [call[0] for call in self._run(monkeypatch, package, update_from_version)] == ['run'] * 3
+        assert [call[0] for call in self._run(monkeypatch, package, update_from_version)] == ['run', 'run', 'summary']
+
+    @pytest.mark.parametrize('num_processes', [1, 2])
+    def test_unknown_name_stops_before_the_download(self, monkeypatch, num_processes):
+        calls = []
+        with pytest.raises(VboxException, match='Unregistered'):
+            self._run(monkeypatch, 'community', names=('Ubuntu24', 'Unregistered'), num_processes=num_processes,
+                      calls=calls)
+        assert calls == []
+
+    def test_parallel_run_leaves_an_unknown_config_host_to_its_process(self, monkeypatch):
+        # the scheduler's run (--processes 5, no --name): the other VMs run
+        hosts = ['Ubuntu24', 'Windows10', 'Unregistered']
+        monkeypatch.setattr(desktop_test_data_base.DesktopTestDataBase, 'get_vm_names', lambda self: hosts)
+        assert self._run(monkeypatch, 'community', names=None, num_processes=2) == [
+            ('download', 'DesktopPackages', ['Ubuntu24', 'Windows10']), ('parallel', hosts), ('summary', hosts)]
+
+    def test_serial_run_stops_at_an_unknown_config_host(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(desktop_test_data_base.DesktopTestDataBase, 'get_vm_names',
+                            lambda self: ['Ubuntu24', 'Unregistered'])
+        with pytest.raises(VboxException, match='Unregistered'):
+            self._run(monkeypatch, 'community', names=None, calls=calls)
+        assert calls == [('download', 'DesktopPackages', ['Ubuntu24'])]
+
+    def test_failing_vm_does_not_stop_the_others(self, monkeypatch):
+        assert self._run(monkeypatch, 'snap', fail=('Ubuntu24',)) == [
+            ('run', 'Ubuntu24'), ('run', 'Windows10'), ('summary', ['Ubuntu24', 'Windows10'])]
+
+
+class TestPrintSummary:
+    """Both suites: 'All tests passed!' only with no VM with errors and no VM missing in the report."""
+
+    @pytest.mark.parametrize('errors, missing, lines', [
+        ([], [], ['All tests passed!']),
+        ([], ['Fedora43'], ["The following VMs are missing in the report: ['Fedora43']"]),
+        (['Ubuntu24'], [], ["Tests for the following VMs have errors: ['Ubuntu24']"]),
+        (['Ubuntu24'], ['Fedora43'], ["The following VMs are missing in the report: ['Fedora43']",
+                                      "Tests for the following VMs have errors: ['Ubuntu24']"]),
+    ])
+    def test_summary(self, tmp_path, monkeypatch, capsys, errors, missing, lines):
+        for report_class in (DesktopReport, PuppeteerReport):
+            report = report_class(str(tmp_path / 'report.csv'))
+            monkeypatch.setattr(report, 'get_error_vm_list', lambda: errors)
+            monkeypatch.setattr(report, 'get_missing_vm_names', lambda names: missing)
+            report.print_summary(['Ubuntu24', 'Fedora43'])
+            out = [line.removeprefix('|ERROR| ').strip() for line in capsys.readouterr().out.splitlines()]
+            assert out == lines
 
 
 def _appimages() -> AppImagePackages:
