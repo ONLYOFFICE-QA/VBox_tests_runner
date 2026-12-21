@@ -6,8 +6,8 @@ Desktop Editors tests on the VMs: ``puppeteer`` (Dep.Tests/puppeteer, the defaul
 from .desktop_packages import DesktopPackages
 from .appimage_packages import AppImagePackages
 from .install_commands import install_commands
-from .desktop_editor_testing import DesktopReport, DesktopTest, DesktopTestData
-from .puppeteer import DesktopPuppeteerTest, PuppeteerRepo, PuppeteerReport, PuppeteerTestData
+from .desktop_editor_testing import DesktopReport, DesktopTest, DesktopTestData, run_old_desktop_tests
+from .puppeteer import DesktopPuppeteerTest, PuppeteerRepo, PuppeteerReport, PuppeteerTestData, run_puppeteer_tests
 
 __all__ = [
     "DesktopPackages",
@@ -20,4 +20,6 @@ __all__ = [
     "PuppeteerRepo",
     "PuppeteerReport",
     "PuppeteerTestData",
+    "run_old_desktop_tests",
+    "run_puppeteer_tests",
 ]

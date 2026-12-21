@@ -13,7 +13,7 @@ from urllib.request import HTTPRedirectHandler
 import pytest
 from vboxwrapper import VirtualMachinException
 
-import tasks
+from tests.desktop_tests.desktop_editor_testing import desktop_run
 from frameworks.test_data.paths import LocalPaths
 from frameworks.test_scheduler.config import SchedulerConfig
 from frameworks.test_scheduler.scheduler import TestScheduler as Scheduler
@@ -423,16 +423,16 @@ class TestOldHostDownload:
     def _run(self, monkeypatch, package, update_from_version=None) -> list:
         calls = []
         monkeypatch.chdir(REPO)
-        monkeypatch.setattr(tasks, 'Vbox', lambda: SimpleNamespace(
+        monkeypatch.setattr(desktop_run, 'Vbox', lambda: SimpleNamespace(
             get_vm_names=lambda: ['Ubuntu24', 'Windows10', 'Fedora43'], check_vm_names=lambda names: names))
-        monkeypatch.setattr(tasks, 'DesktopTest', lambda vm, data: SimpleNamespace(
+        monkeypatch.setattr(desktop_run, 'DesktopTest', lambda vm, data: SimpleNamespace(
             run=lambda headless: calls.append(('run', vm))))
-        monkeypatch.setattr(tasks, 'DesktopReport', lambda report_path: SimpleNamespace(
+        monkeypatch.setattr(desktop_run, 'DesktopReport', lambda report_path: SimpleNamespace(
             get_full=lambda version: None, get_error_vm_list=lambda: [], get_missing_vm_names=lambda names: []))
         monkeypatch.setattr(DesktopPackages, 'download', lambda self, vm_names: calls.append(
             ('download', type(self).__name__, sorted(vm_names))))
-        tasks._run_old_desktop_tests(
-            version=VERSION, name=['Ubuntu24', 'Windows10', 'Unregistered'], processes=1, telegram=False,
+        desktop_run.run_old_desktop_tests(
+            version=VERSION, names=['Ubuntu24', 'Windows10', 'Unregistered'], num_processes=1, telegram=False,
             headless=True, package=package, detailed_telegram=False, connect_portal=False, only_portal=False,
             update_from_version=update_from_version, custom_config=False, retest=False, open_retries=None,
         )

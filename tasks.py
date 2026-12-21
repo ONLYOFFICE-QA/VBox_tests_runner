@@ -27,16 +27,12 @@ from tests import (
     BuilderReportSender,
     BuilderTestData,
     BuilderTests,
-    DesktopReport,
-    DesktopTest,
     DesktopTestData,
     ConversionTestData,
     ConversionTests,
-    DesktopPuppeteerTest,
     PuppeteerTestData,
-    PuppeteerRepo,
-    PuppeteerReport,
-    DesktopPackages,
+    run_old_desktop_tests,
+    run_puppeteer_tests,
 )
 
 @task
@@ -227,11 +223,14 @@ def desktop_test(
             'open_retries': open_retries,
         },
     )
+    num_processes = int(processes) if processes else 1
+    names = _parse_names(name)
+    version = version or Prompt.ask("[red]Please enter version")
     if old:
-        _run_old_desktop_tests(
+        run_old_desktop_tests(
             version=version,
-            name=name,
-            processes=processes,
+            names=names,
+            num_processes=num_processes,
             telegram=telegram,
             headless=headless,
             package=package,
@@ -244,10 +243,10 @@ def desktop_test(
             open_retries=open_retries,
         )
     else:
-        _run_puppeteer_tests(
+        run_puppeteer_tests(
             version=version,
-            name=name,
-            processes=processes,
+            names=names,
+            num_processes=num_processes,
             telegram=telegram,
             headless=headless,
             package=package,
@@ -274,152 +273,6 @@ def _check_desktop_test_flags(old: bool, package: Optional[str], puppeteer_flags
         raise Exit(f"--package {package}: the {mode} tests take {', '.join(packages) or 'no --package'}", code=1)
     if old and old_flags.get('update_from_version') and package in ('snap', 'appimage', 'flatpak'):
         raise Exit(f"--update-from-version: not with --package {package}, only community and enterprise", code=1)
-
-
-def _run_old_desktop_tests(
-    version: Optional[str],
-    name: Optional[str | List[str]],
-    processes: Optional[int],
-    telegram: bool,
-    headless: bool,
-    package: Optional[str],
-    detailed_telegram: bool,
-    connect_portal: bool,
-    only_portal: bool,
-    update_from_version: Optional[str],
-    custom_config: bool,
-    retest: bool,
-    open_retries: Optional[int],
-) -> None:
-    """The desktop_editor_testing tests on the VMs (desktop-test --old)."""
-    num_processes = int(processes) if processes else 1
-    names = _parse_names(name)
-
-    data = DesktopTestData(
-        version=version or Prompt.ask("[red]Please enter version"),
-        update_from=update_from_version,
-        telegram=False, # Need run vm on vpn
-        send_screenshots=detailed_telegram,
-        config_path=join(
-            getcwd(),
-            "custom_config.json" if custom_config else "desktop_tests_config.json",
-        ),
-        custom_config_mode=custom_config,
-        package=package or 'community',
-        open_retries=open_retries or 0,
-        retest=retest,
-    )
-    report = DesktopReport(report_path=data.full_report_path)
-
-    if not only_portal:
-        vm_names = names if isinstance(names, list) else [names] if names else data.vm_names
-        packages = data.host_packages
-        if packages:
-            # once for all the VMs, before they start; an unregistered VM fails in its own run, as without packages
-            packages.download(set(vm_names) & set(Vbox().get_vm_names()))
-        if (
-            (num_processes > 1 and not names and len(data.vm_names) > 1)
-            or (num_processes > 1 and isinstance(names, list) and len(names) > 1)
-            ):
-            if isinstance(names, list):
-                data.vm_names = names
-            data.status_bar = False
-            multiprocess.run(DesktopTest, data, num_processes, 10, headless)
-        else:
-            data.status_bar = True
-            for vm in Vbox().check_vm_names(vm_names):
-                DesktopTest(vm, data).run(headless=headless)
-
-        report.get_full(data.version)
-
-    if only_portal and not isfile(data.full_report_path):
-        raise FileNotFoundError(f"Report file {data.full_report_path} not found")
-
-    report.send_to_tg(data=data) if not name and not only_portal and telegram else None
-    (
-        report.send_to_report_portal(data.portal_project_name, data.package_name)
-        if connect_portal or only_portal
-        else None
-    )
-
-    error_vms = report.get_error_vm_list()
-    missing_vm_names = report.get_missing_vm_names(data.vm_names)
-    if missing_vm_names:
-        print(f"[red]|ERROR| The following VMs are missing in the report: {missing_vm_names}")
-    if len(error_vms) > 0:
-        print(f"[red]|ERROR| Tests for the following VMs have errors: {error_vms}")
-    else:
-        print("[green]All tests passed![/]")
-
-
-def _run_puppeteer_tests(
-    version: Optional[str],
-    name: Optional[str | List[str]],
-    processes: Optional[int],
-    telegram: bool,
-    headless: bool,
-    package: Optional[str],
-    suite: Optional[str],
-    test_path: Optional[str],
-    only_report: bool,
-) -> None:
-    """The Dep.Tests/puppeteer tests on DesktopEditors (run.py --host native) on the VMs, and their report."""
-    num_processes = int(processes) if processes else 1
-    names = _parse_names(name)
-
-    data = PuppeteerTestData(
-        version=version or Prompt.ask("[red]Please enter version"),
-        config_path=join(getcwd(), "desktop_tests_config.json"),
-        suite=suite,
-        test_path=test_path,
-        telegram=telegram,
-        package=package,
-    )
-    if names:
-        data.vm_names = names if isinstance(names, list) else [names]
-
-    if not only_report:
-        data.vm_names = list(Vbox().check_vm_names(data.vm_names))
-        PuppeteerRepo(
-            dep_test_repo=data.dep_test_repo,
-            pp_files_repo=data.pp_files_repo,
-            document_formats_repo=data.document_formats_repo,
-        ).prepare(
-            dep_test_branch=data.dep_test_branch,
-            pp_files_branch=data.pp_files_branch,
-            document_formats_branch=data.document_formats_branch,
-            suite=None if data.test_path else data.suite,
-        )
-        if data.package:
-            DesktopPackages(data).download(data.vm_names)
-
-        if num_processes > 1 and len(data.vm_names) > 1:
-            data.status_bar = False
-            multiprocess.run(DesktopPuppeteerTest, data, num_processes, 10, headless)
-        else:
-            data.status_bar = True
-            for vm in data.vm_names:
-                try:
-                    DesktopPuppeteerTest(vm, data).run(headless=headless)
-                except Exception as e:
-                    print(f"[red]|ERROR|{vm}| {e}")
-
-    report = PuppeteerReport(data.full_report_path)
-    if not report.get_full(str(data.version)):
-        return
-
-    print(f"[green]|INFO| Full report: [cyan]{report.path}[/]")
-    if telegram:
-        report.send_to_tg(data=data)
-
-    error_vms = report.get_error_vm_list()
-    missing_vm_names = report.get_missing_vm_names(data.vm_names)
-    if missing_vm_names:
-        print(f"[red]|ERROR| The following VMs are missing in the report: {missing_vm_names}")
-    if error_vms:
-        print(f"[red]|ERROR| Tests for the following VMs have errors: {error_vms}")
-    elif not missing_vm_names:
-        print("[green]All tests passed![/]")
 
 
 @task
