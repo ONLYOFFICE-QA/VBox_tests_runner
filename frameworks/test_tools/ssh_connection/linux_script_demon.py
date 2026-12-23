@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-from os.path import exists
 from posixpath import join
 from tempfile import gettempdir
+
+from host_tools import File
 
 
 class LinuxScriptDemon:
@@ -76,10 +77,10 @@ class LinuxScriptDemon:
     def create(self, save_path: str = None) -> str:
         """
         Create the systemd service file at the specified path or in a temporary directory.
-        :param save_path: The path to save the generated service file. If None, a temporary file is created.
+        :param save_path: The path to save the generated service file. If None, a unique temporary file is created.
         :return: The path to the created service file.
         """
-        _path = save_path or self.services_dir if exists(self.services_dir) else join(gettempdir(), self.name)
+        _path = save_path or File.unique_name(gettempdir(), extension='service')
         with open(_path, mode='w', newline='') as file:
             file.write('\n'.join(line.strip() for line in self.generate().split('\n')))
         return _path

@@ -8,7 +8,7 @@ from ssh_wrapper import SshException
 
 from frameworks.test_tools import test_tools_linux
 from frameworks.test_tools.exceptions import VirtualMachinePoweredOff
-from frameworks.test_tools.ssh_connection import SSHConnection
+from frameworks.test_tools.ssh_connection import LinuxScriptDemon, SSHConnection
 
 KNOWN_HOSTS = (
     b'10.0.0.1 ssh-ed25519 AAAA1\n'
@@ -119,3 +119,14 @@ def test_known_hosts_is_never_cut(tmp_path, monkeypatch):
         clean_known_hosts(known_hosts, '10.0.0.1')
     assert known_hosts.read_bytes() == KNOWN_HOSTS
     assert os.listdir(tmp_path) == ['known_hosts']
+
+
+def test_service_file_on_a_host_with_systemd(tmp_path, monkeypatch):
+    services_dir = tmp_path / 'system'
+    services_dir.mkdir()
+    monkeypatch.setattr(LinuxScriptDemon, 'services_dir', str(services_dir))
+    monkeypatch.setattr('tempfile.tempdir', str(tmp_path))
+    paths = [LinuxScriptDemon(f'/home/{user}/script.sh', user).create() for user in ('one', 'two')]
+    # VMs run in parallel: the file of one must not be replaced by another before it is uploaded
+    assert ['User=one' in open(paths[0]).read(), 'User=two' in open(paths[1]).read()] == [True, True]
+    assert os.listdir(services_dir) == []
