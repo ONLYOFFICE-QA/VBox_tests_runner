@@ -62,9 +62,24 @@ def test_full_report_has_only_the_downloaded_results(builder, tmp_path):
     assert full_report(tmp_path) == [{'Test_name': 'new.js', 'Stdout': ''}]
 
 
-def test_host_run_replaces_the_earlier_report(builder, tmp_path, monkeypatch):
+def test_earlier_report_that_cannot_be_deleted(builder, monkeypatch):
+    monkeypatch.setattr(builder_tests, 'Dir', MagicMock())
+    with pytest.raises(PermissionError):
+        builder.run(max_attempts=1, interval=0)
+    builder.test_tools.run_vm.assert_not_called()
+
+
+def test_missing_package_is_reported_once(builder, tmp_path, monkeypatch):
+    monkeypatch.setattr(BuilderTests, 'package_name', 'builder')
+    for _ in range(2):
+        builder.handle_package_not_exists()
+    status = PortalData().test_status.not_exists_package
+    assert full_report(tmp_path) == [{'Test_name': 'Not_tested', 'Stdout': status}]
+
+
+@pytest.fixture
+def host_builder(builder, tmp_path, monkeypatch) -> BuilderTests:
     remote = tmp_path / 'host'
-    write_report(remote / 'reports' / 'new.csv', 'new.js')
     paths = SimpleNamespace(remote=MagicMock(builder_report_dir=str(remote / 'reports')), local=MagicMock())
     paths.remote.dep_test_archive = str(remote / 'dep_test.zip')
     monkeypatch.setattr(BuilderTests, 'is_host_tests', lambda _: True)
@@ -76,7 +91,17 @@ def test_host_run_replaces_the_earlier_report(builder, tmp_path, monkeypatch):
     monkeypatch.setattr(File, 'copy', lambda source, *args, **kwargs: copy(source, *args, **kwargs) if isinstance(
         source, str) else None)
     builder.host = MagicMock()
+    return builder
+
+
+def test_host_run_replaces_the_earlier_report(host_builder, tmp_path):
+    write_report(tmp_path / 'host' / 'reports' / 'new.csv', 'new.js')
     for _ in range(2):
-        builder.run(max_attempts=1, interval=0)
-    monkeypatch.undo()
+        host_builder.run(max_attempts=1, interval=0)
     assert full_report(tmp_path) == [{'Test_name': 'new.js', 'Stdout': ''}]
+
+
+def test_host_run_without_a_report_is_a_failure(host_builder, tmp_path):
+    with pytest.raises(VirtualMachinException):
+        host_builder.run(max_attempts=1, interval=0)
+    assert full_report(tmp_path) == [{'Test_name': 'Not_tested', 'Stdout': PortalData().test_status.failed_create_vm}]

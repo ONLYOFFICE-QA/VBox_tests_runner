@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import getpass
+from os import listdir
 from tempfile import gettempdir
 import time
 from os.path import join, dirname, realpath
@@ -56,6 +57,8 @@ class BuilderTests:
                 attempt += 1
                 # The full report merges every CSV of this folder, so nothing of an earlier run may stay in it
                 Dir.delete(self.report.dir, clear_dir=True, stdout=False)
+                if listdir(self.report.dir):
+                    raise PermissionError(f"The earlier report is open in another program: {self.report.dir}")
                 if self.is_host_tests():
                     self._run_tests_on_host()
                 else:
@@ -130,6 +133,8 @@ class BuilderTests:
         try:
             Shell.call(f"bash {run_script}")
             File.copy(paths.remote.builder_report_dir, self.report.dir, dir_overwrite=True)
+            if not File.last_modified(self.report.dir):
+                raise VirtualMachinException(f"The builder report was not created on {self.vm.name}")
         finally:
             File.delete([run_script, script_dir], stdout=False)
 
@@ -249,6 +254,7 @@ class BuilderTests:
         Handles the case when the package does not exist.
         """
         print(f"[bold red]|ERROR|{self.vm.name}| Package {self.package_name} is not exists")
+        Dir.delete(self.report.dir, clear_dir=True, stdout=False)
         self.report.write(
             version=self.data.version,
             vm_name=self.vm.name,
