@@ -1828,7 +1828,7 @@ requires-dist = [
 [[package]]
 name = "vboxapi"
 version = "1.0"
-source = { git = "https://github.com/l8556/VBoxWrapper.git?subdirectory=vendor%2Fvboxapi&branch=feature%2Frewrite-on-vboxapi#1c1a91102a55d5ff542953734c8b0eb57b0187f4" }
+source = { git = "https://github.com/l8556/VBoxWrapper.git?subdirectory=vendor%2Fvboxapi&branch=feature%2Frewrite-on-vboxapi#a17976f516084163320e6b35289bc5d41225422d" }
 dependencies = [
     { name = "packaging" },
     { name = "pywin32", marker = "sys_platform == 'win32'" },
@@ -1837,7 +1837,7 @@ dependencies = [
 [[package]]
 name = "vboxwrapper"
 version = "0.1.0"
-source = { git = "https://github.com/l8556/VBoxWrapper.git?branch=feature%2Frewrite-on-vboxapi#1c1a91102a55d5ff542953734c8b0eb57b0187f4" }
+source = { git = "https://github.com/l8556/VBoxWrapper.git?branch=feature%2Frewrite-on-vboxapi#a17976f516084163320e6b35289bc5d41225422d" }
 dependencies = [
     { name = "rich" },
 ]
