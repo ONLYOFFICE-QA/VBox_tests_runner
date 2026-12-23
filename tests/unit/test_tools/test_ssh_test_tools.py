@@ -29,10 +29,13 @@ def connection(states: list, log: str = '') -> SSHConnection:
 
 
 @pytest.mark.parametrize('status_bar', [False, True])
-def test_script_log_is_printed_as_is(capsys, status_bar):
-    log = 'mount [/dev/sda1] [bold]ok'
+def test_script_log_is_printed_as_is(capsys, monkeypatch, status_bar):
+    updates = []
+    monkeypatch.setattr('rich.status.Status.update', lambda _, text: updates.append(str(text)))
+    log = r'mount [/dev/sda1] [bold]ok file.js:100:5 \[0-9] C:\dir' + '\\'
     connection(['active', 'inactive'], log).wait_execute_service(status_bar=status_bar, interval=0)
     assert log in capsys.readouterr().out
+    assert [log in update for update in updates] == [True] * status_bar
 
 
 def test_wait_goes_on_when_systemctl_gives_no_answer():

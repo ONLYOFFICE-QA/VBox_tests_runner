@@ -4,7 +4,7 @@ import time
 
 from tempfile import gettempdir
 from typing import Callable, Optional
-from rich.markup import escape
+from rich.text import Text
 from ssh_wrapper import Ssh, Sftp, SshException
 
 from frameworks.console import MyConsole
@@ -104,7 +104,9 @@ class SSHConnection:
                         raise SshException(f'[bold red]|ERROR|{server_info}| systemctl gives no state of {service_name}')
                     if state and state != 'active':
                         break
-                    status.update(f"{msg}\n{escape(self.get_my_service_log(stdout=False))}") if status_bar else None
+                    if status_bar:
+                        log = self.get_my_service_log(stdout=False)
+                        status.update(Text.from_markup(msg).append(f"\n{log}", style='cyan'))
                 except Exception as error:
                     ensure_vm_running(error)
                     raise
@@ -116,8 +118,9 @@ class SSHConnection:
                         f'[bold red]|WARNING|{server_info}| The service {service_name} waiting time has expired.'
                     )
         print(
-            f"[blue]{'-' * 90}\n|INFO|{server_info}| Service {service_name} log:\n{'-' * 90}\n\n"
-            f"{escape(self.get_my_service_log(1000, stdout=False))}\n{'-' * 90}"
+            f"{'-' * 90}\n|INFO|{server_info}| Service {service_name} log:\n{'-' * 90}\n\n"
+            f"{self.get_my_service_log(1000, stdout=False)}\n{'-' * 90}",
+            style='blue', markup=False, emoji=False
         )
 
     def get_service_state(self, service_name: str) -> str:
