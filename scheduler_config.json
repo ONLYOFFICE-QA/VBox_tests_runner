@@ -17,7 +17,6 @@
     "any_package_exists": true,
     "test_execution_order": [
         "desktop",
-        "desktop_pp",
         "builder",
         "core",
         "desktop_pp_community",
