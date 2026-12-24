@@ -1822,13 +1822,13 @@ requires-dist = [
     { name = "s3wrapper", git = "https://github.com/l8556/S3Wrapper.git?branch=master" },
     { name = "ssh-wrapper", git = "https://github.com/l8556/SshWrapper.git?branch=master" },
     { name = "telegram", git = "https://github.com/l8556/TelegramApi.git?branch=master" },
-    { name = "vboxwrapper", extras = ["api"], git = "https://github.com/l8556/VBoxWrapper.git?branch=feature%2Frewrite-on-vboxapi" },
+    { name = "vboxwrapper", extras = ["api"], git = "https://github.com/l8556/VBoxWrapper.git?branch=feature%2Finstall-vboxapi-with-uv" },
 ]
 
 [[package]]
 name = "vboxapi"
 version = "1.0"
-source = { git = "https://github.com/l8556/VBoxWrapper.git?subdirectory=vendor%2Fvboxapi&branch=feature%2Frewrite-on-vboxapi#a17976f516084163320e6b35289bc5d41225422d" }
+source = { git = "https://github.com/l8556/VBoxWrapper.git?subdirectory=vendor%2Fvboxapi&branch=feature%2Finstall-vboxapi-with-uv#d58989e628904ada207755356b7ffbf3ced5b9cb" }
 dependencies = [
     { name = "packaging" },
     { name = "pywin32", marker = "sys_platform == 'win32'" },
@@ -1837,7 +1837,7 @@ dependencies = [
 [[package]]
 name = "vboxwrapper"
 version = "0.1.0"
-source = { git = "https://github.com/l8556/VBoxWrapper.git?branch=feature%2Frewrite-on-vboxapi#a17976f516084163320e6b35289bc5d41225422d" }
+source = { git = "https://github.com/l8556/VBoxWrapper.git?branch=feature%2Finstall-vboxapi-with-uv#d58989e628904ada207755356b7ffbf3ced5b9cb" }
 dependencies = [
     { name = "rich" },
 ]

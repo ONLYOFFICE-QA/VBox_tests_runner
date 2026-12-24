@@ -234,7 +234,8 @@ A flag of the other kind of tests stops the command.
     A failed install gets a `NOT_INSTALLED` row with no retry.
 
 The scheduler runs `desktop_pp_community` and `desktop_pp_enterprise` after
-`core` (`scheduler_config.json`).
+`core` (`scheduler_config.json`). A running scheduler reads this file again before
+every check, no restart is needed.
 
 ### Restoring the Test VMs
 
