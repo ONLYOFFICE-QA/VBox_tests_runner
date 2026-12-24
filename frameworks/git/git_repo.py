@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 import os
 import re
+import shutil
+import stat
 import subprocess
 from dataclasses import dataclass
+from os.path import isdir
 from typing import Iterable, Optional
 
 from rich import print
@@ -156,6 +159,16 @@ class GitRepo:
             missing=missing,
             by_version=by_version,
         )
+
+    @staticmethod
+    def delete_clone(path: str) -> None:
+        """Delete a folder, read-only files included (git objects are read-only on Windows)."""
+        def make_writable(func, failed_path, _):
+            os.chmod(failed_path, stat.S_IWRITE)
+            func(failed_path)
+
+        if isdir(path):
+            shutil.rmtree(path, onexc=make_writable)
 
     def current_branch(self, path: str) -> str:
         """
