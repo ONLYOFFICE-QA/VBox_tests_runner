@@ -163,7 +163,9 @@ class GitRepo:
     @staticmethod
     def delete_clone(path: str) -> None:
         """Delete a folder, read-only files included (git objects are read-only on Windows)."""
-        def make_writable(func, failed_path, _):
+        def make_writable(func, failed_path, error):
+            if func not in (os.unlink, os.rmdir):
+                raise error
             os.chmod(failed_path, stat.S_IWRITE)
             func(failed_path)
 

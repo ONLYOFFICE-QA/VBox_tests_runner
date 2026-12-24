@@ -1,3 +1,5 @@
+import os
+import shutil
 import subprocess
 from os.path import exists, isdir, join
 
@@ -181,6 +183,13 @@ def test_delete_clones_without_clones(tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(builder.local_path, name, str(tmp_path / 'missing' / name), raising=False)
     builder.delete_clones()
     assert 'WARNING' not in capsys.readouterr().out
+
+
+def test_folder_that_cannot_be_opened_does_not_stop_the_run(cloned, monkeypatch, capsys):
+    """On Linux and macOS rmtree reports it with ``os.open``, which can't be called again with the path alone."""
+    monkeypatch.setattr(shutil, 'rmtree', lambda path, onexc: onexc(os.open, path, PermissionError('no access')))
+    cloned.delete_clones()
+    assert capsys.readouterr().out.count('no access') == 3
 
 
 def test_clone_that_cannot_be_deleted_does_not_stop_the_run(cloned, monkeypatch, capsys):
