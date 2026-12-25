@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-from os.path import isfile, join
+from os import rmdir
+from os.path import dirname, isdir, isfile, join
 from host_tools import HostInfo
 import subprocess
 
 from host_tools.utils import File
 from frameworks.VersionHandler import VersionHandler
+from frameworks.git import GitRepo
 
 from .dep_test import DepTests
 
@@ -151,6 +153,17 @@ class DocBuilder(DepTests):
             File.delete(archive_path, stdout=False)
 
         File.compress(src_dir, archive_path=archive_path, delete=delete, progress_bar=False)
+
+    def delete_clones(self) -> None:
+        """Delete the cloned repositories and their temporary folders; one that stays does not stop the run."""
+        paths = self.local_path
+        for path in (paths.dep_test_path, paths.build_tools_path, paths.office_js_api_path):
+            try:
+                GitRepo.delete_clone(path)
+                if isdir(dirname(path)):
+                    rmdir(dirname(path))
+            except OSError as error:
+                print(f"|WARNING| Can't delete the clone {path}: {error}")
 
     def configure(self):
         data = File.read_json(self.local_path.docbuilder_config)

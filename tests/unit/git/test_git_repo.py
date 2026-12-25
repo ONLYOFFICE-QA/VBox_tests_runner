@@ -1,5 +1,7 @@
+import os
+import shutil
 import subprocess
-from os.path import isdir, join
+from os.path import exists, isdir, join
 
 import pytest
 from rich.console import Console
@@ -157,3 +159,49 @@ def test_dep_tests_keeps_one_branch_per_repo(remote, tmp_path):
     dep_tests._clone(remote, str(tmp_path / 'first'), 'release/v9.5.0')
     dep_tests._clone(remote, str(tmp_path / 'second'), 'release/v1.0.0')
     assert dep_tests.branches == [RepoBranch(repo='office-js-api', used='release/v1.0.0', requested='release/v1.0.0')]
+
+
+@pytest.fixture
+def cloned(remote, tmp_path, monkeypatch) -> DocBuilder:
+    """DocBuilder with its three clones, each in a temporary folder of its own as BuilderLocalPaths makes them."""
+    builder = DocBuilder(version='1.0.0.1')
+    for number, name in enumerate(('dep_test_path', 'build_tools_path', 'office_js_api_path')):
+        monkeypatch.setattr(builder.local_path, name, str(tmp_path / f"tmp{number}" / 'clone'), raising=False)
+        GitRepo(remote).clone(getattr(builder.local_path, name))
+    return builder
+
+
+def test_clones_are_deleted_with_read_only_files(cloned, tmp_path):
+    assert git('-C', cloned.local_path.dep_test_path, 'count-objects').split()[0] != '0'
+    cloned.delete_clones()
+    assert not list(tmp_path.glob('tmp*'))
+
+
+def test_delete_clones_without_clones(tmp_path, monkeypatch, capsys):
+    builder = DocBuilder(version='1.0.0.1')
+    for name in ('dep_test_path', 'build_tools_path', 'office_js_api_path'):
+        monkeypatch.setattr(builder.local_path, name, str(tmp_path / 'missing' / name), raising=False)
+    builder.delete_clones()
+    assert 'WARNING' not in capsys.readouterr().out
+
+
+def test_folder_that_cannot_be_opened_does_not_stop_the_run(cloned, monkeypatch, capsys):
+    """On Linux and macOS rmtree reports it with ``os.open``, which can't be called again with the path alone."""
+    monkeypatch.setattr(shutil, 'rmtree', lambda path, onexc: onexc(os.open, path, PermissionError('no access')))
+    cloned.delete_clones()
+    assert capsys.readouterr().out.count('no access') == 3
+
+
+def test_clone_that_cannot_be_deleted_does_not_stop_the_run(cloned, monkeypatch, capsys):
+    delete = GitRepo.delete_clone
+
+    def locked(path):
+        if path == cloned.local_path.dep_test_path:
+            raise PermissionError(f"[locked] {path}")
+        delete(path)
+
+    monkeypatch.setattr(GitRepo, 'delete_clone', staticmethod(locked))
+    cloned.delete_clones()
+    assert exists(cloned.local_path.dep_test_path)
+    assert not exists(cloned.local_path.build_tools_path) and not exists(cloned.local_path.office_js_api_path)
+    assert f"Can't delete the clone {cloned.local_path.dep_test_path}: [locked]" in capsys.readouterr().out

@@ -13,7 +13,6 @@ import ast
 
 from elevate import elevate
 from host_tools import Process, Service
-from host_tools.utils import Dir
 from invoke import task
 from rich import print
 from rich.prompt import Prompt
@@ -281,20 +280,20 @@ def builder_test(
 
     if not only_portal:
         builder = DocBuilder(version=data.version)
-        builder.get(
-            dep_test_branch=data.dep_test_branch,
-            builder_samples_branch=data.document_builder_samples_branch,
-            build_tools_branch=data.build_tools_branch,
-            office_js_api_branch=data.office_js_api_branch,
-        )
-        data.set_branches(builder.branches)
-        print(branches_table(data.branches, title=f"Builder tests {data.version}: repository branches"))
-        builder.compress_dep_tests(delete=False)
-        builder.compress_build_tools(delete=False)
-        builder.compress_office_js_api(delete=False)
-        Dir.delete(builder.local_path.dep_test_path)
-        Dir.delete(builder.local_path.build_tools_path)
-        Dir.delete(builder.local_path.office_js_api_path)
+        try:
+            builder.get(
+                dep_test_branch=data.dep_test_branch,
+                builder_samples_branch=data.document_builder_samples_branch,
+                build_tools_branch=data.build_tools_branch,
+                office_js_api_branch=data.office_js_api_branch,
+            )
+            data.set_branches(builder.branches)
+            print(branches_table(data.branches, title=f"Builder tests {data.version}: repository branches"))
+            builder.compress_dep_tests(delete=False)
+            builder.compress_build_tools(delete=False)
+            builder.compress_office_js_api(delete=False)
+        finally:
+            builder.delete_clones()
 
         vms = [name] if name else data.vm_names
         try:

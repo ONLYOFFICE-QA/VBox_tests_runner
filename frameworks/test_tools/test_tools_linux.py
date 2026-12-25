@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+import os
+import shutil
+from pathlib import Path
 
 from vboxwrapper import VirtualMachinException
 from ssh_wrapper import Ssh, Sftp, ServerData
@@ -78,12 +81,25 @@ class TestToolsLinux(TestTools):
             name=SSHConnection.my_service_name
         )
 
+    @retry(max_attempts=10, interval=0.2, exception_type=PermissionError)  # Windows: another process reads the file
     def _clean_known_hosts(self, ip: str):
-        with open(self.paths.local.known_hosts, 'r') as file:
-            filtered_lines = [line for line in file if not line.startswith(ip)]
+        known_hosts = Path(self.paths.local.known_hosts).resolve()
+        if not known_hosts.is_file():
+            return
 
-        with open(self.paths.local.known_hosts, 'w') as file:
-            file.writelines(filtered_lines)
+        lines = known_hosts.read_bytes().splitlines(keepends=True)
+        filtered_lines = [line for line in lines if ip.encode() not in line.split(b' ')[0].split(b',')]
+        if filtered_lines == lines:
+            return
+
+        # Replaced as a whole: a parallel process must not read a half-written file and save it back
+        new_file = known_hosts.with_name(f'{known_hosts.name}.{os.getpid()}')
+        try:
+            new_file.write_bytes(b''.join(filtered_lines))
+            shutil.copymode(known_hosts, new_file)
+            os.replace(new_file, known_hosts)
+        finally:
+            new_file.unlink(missing_ok=True)
 
     def _get_linux_upload_files(self, upload_files: list) -> list:
         return upload_files + [

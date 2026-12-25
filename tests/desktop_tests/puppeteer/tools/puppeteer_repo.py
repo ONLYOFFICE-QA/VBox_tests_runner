@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 import os
 import shutil
-import stat
 import subprocess
 from os.path import isfile, isdir, join, splitext
 from tempfile import mkdtemp
@@ -9,6 +8,8 @@ from typing import Optional
 
 from host_tools import File
 from rich import print
+
+from frameworks.git import GitRepo
 
 from .puppeteer_paths import PuppeteerLocalPaths
 
@@ -59,7 +60,7 @@ class PuppeteerRepo:
             self._clone(self.dep_test_repo, dep_test_path, dep_test_branch)
             if suite:
                 self.check_suite(join(dep_test_path, 'puppeteer'), suite)
-            self._remove_tree(pp_files_path)
+            GitRepo.delete_clone(pp_files_path)
             self._clone(self.pp_files_repo, pp_files_path, pp_files_branch)
             self._clone(self.document_formats_repo, document_formats_path, document_formats_branch)
             self._keep_archive_dirs(dep_test_path)
@@ -67,7 +68,7 @@ class PuppeteerRepo:
             self._remove_git_entries(dep_test_path)
             self._compress(dep_test_path)
         finally:
-            self._remove_tree(work_dir)
+            GitRepo.delete_clone(work_dir)
         return self.local_path.dep_test_archive
 
     @staticmethod
@@ -101,7 +102,7 @@ class PuppeteerRepo:
             if entry.name in self.local_path.archive_dirs:
                 continue
             if entry.is_dir(follow_symlinks=False):
-                self._remove_tree(entry.path)
+                GitRepo.delete_clone(entry.path)
             else:
                 os.remove(entry.path)
 
@@ -115,7 +116,7 @@ class PuppeteerRepo:
         """Drop .git folders and submodule .git files: the VMs run from an archive, not from a checkout."""
         for current, dirs, files in os.walk(root):
             if '.git' in dirs:
-                self._remove_tree(join(current, '.git'))
+                GitRepo.delete_clone(join(current, '.git'))
                 dirs.remove('.git')
             if '.git' in files:
                 os.remove(join(current, '.git'))
@@ -125,16 +126,6 @@ class PuppeteerRepo:
             File.delete(self.local_path.dep_test_archive, stdout=False)
         print(f"[green]|INFO| Compressing {dep_test_path} to {self.local_path.dep_test_archive}")
         File.compress(dep_test_path, archive_path=self.local_path.dep_test_archive, progress_bar=False)
-
-    @staticmethod
-    def _remove_tree(path: str) -> None:
-        """Remove a folder, read-only files included (git objects are read-only on Windows)."""
-        def make_writable(func, failed_path, _):
-            os.chmod(failed_path, stat.S_IWRITE)
-            func(failed_path)
-
-        if isdir(path):
-            shutil.rmtree(path, onexc=make_writable)
 
     @staticmethod
     def _git(*args: str) -> None:

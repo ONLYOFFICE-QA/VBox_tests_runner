@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 import getpass
+from os import listdir
 from tempfile import gettempdir
 import time
-from os.path import join, isfile, dirname, realpath
+from os.path import join, dirname, realpath
 from typing import Optional
 
 from vboxwrapper import VirtualMachinException
@@ -54,6 +55,10 @@ class BuilderTests:
         while attempt < max_attempts:
             try:
                 attempt += 1
+                # The full report merges every CSV of this folder, so nothing of an earlier run may stay in it
+                Dir.delete(self.report.dir, clear_dir=True, stdout=False)
+                if listdir(self.report.dir):
+                    raise PermissionError(f"The earlier report is open in another program: {self.report.dir}")
                 if self.is_host_tests():
                     self._run_tests_on_host()
                 else:
@@ -127,7 +132,9 @@ class BuilderTests:
         run_script = RunScript(test_data=self.data, paths=paths).create()
         try:
             Shell.call(f"bash {run_script}")
-            File.copy(paths.remote.builder_report_dir, self.report.dir)
+            File.copy(paths.remote.builder_report_dir, self.report.dir, dir_overwrite=True)
+            if not File.last_modified(self.report.dir):
+                raise VirtualMachinException(f"The builder report was not created on {self.vm.name}")
         finally:
             File.delete([run_script, script_dir], stdout=False)
 
@@ -141,9 +148,12 @@ class BuilderTests:
         self._initialize_libs()
         self.test_tools.run_test_on_vm(upload_files=self.get_upload_files(), create_test_dir=self.get_test_dirs())
         self.test_tools.download_report(path_from=self.paths.remote.builder_report_dir, path_to=self.report.dir)
-        self.report.path = File.last_modified(self.report.dir)
-        if not isfile(self.report.path) or self.report.column_is_empty('Os'):
-            raise VirtualMachinException
+        report_path = File.last_modified(self.report.dir)
+        if not report_path:
+            raise VirtualMachinException(f"The builder report was not downloaded from {self.vm.name}")
+        self.report.path = report_path
+        if self.report.column_is_empty('Os'):
+            raise VirtualMachinException(f"The builder report of {self.vm.name} has no results")
 
     def _initialize_libs(self) -> None:
         """
@@ -244,6 +254,7 @@ class BuilderTests:
         Handles the case when the package does not exist.
         """
         print(f"[bold red]|ERROR|{self.vm.name}| Package {self.package_name} is not exists")
+        Dir.delete(self.report.dir, clear_dir=True, stdout=False)
         self.report.write(
             version=self.data.version,
             vm_name=self.vm.name,
