@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 import rich
+from telegram import Telegram
 from vboxwrapper.VirtualMachine import virtualmachine
 
 from frameworks import logs
@@ -64,6 +65,13 @@ class TestOldLogs:
 
 
 class TestRunLog:
+
+    def test_failed_telegram_send_is_in_the_log(self, logs_dir, tmp_path):
+        with logs.run_log('ConversionTests_KUbuntu'):
+            Telegram(token='123456:AAfake-Token_1', chat_id='1', api_host='http://127.0.0.1:9',
+                     max_request_attempts=1).send_document(str(tmp_path / 'no_such_file.log'))
+
+        assert 'WARNING | File skipped:' in read_log(logs_dir)
 
     def test_everything_printed_is_in_the_log(self, logs_dir, capsys):
         with logs.run_log('DesktopTest_Windows10'):

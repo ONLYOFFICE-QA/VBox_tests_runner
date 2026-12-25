@@ -15,6 +15,7 @@ from pathlib import Path
 from rich import get_console
 from rich.console import Console, RenderHook
 from rich.text import Text
+from telegram import set_log_handler
 
 from .console import MyConsole, print
 from .test_data.paths import LocalPaths
@@ -79,12 +80,15 @@ def run_log(name: str):
     }
     for console in consoles:
         console.push_render_hook(_PrintToLog())
+    # telegram makes a new console for every line, a hook can't reach it
+    set_log_handler(lambda line: print(Text(line)))
     try:
         yield
     except BaseException:
         logger.exception('The run failed')
         raise
     finally:
+        set_log_handler(None)
         for console in consoles:
             console.pop_render_hook()
         logger.removeHandler(handler)
