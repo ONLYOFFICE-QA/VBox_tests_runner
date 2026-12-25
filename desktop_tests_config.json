@@ -3,7 +3,7 @@
   "desktop_script": "https://github.com/ONLYOFFICE-QA/desktop_editor_testing.git",
   "branch": "",
   "dep_test_repo": "git@git.onlyoffice.com:ONLYOFFICE-QA/Dep.Tests.git",
-  "dep_test_branch": "",
+  "dep_test_branch": "fix/native-feature-tips",
   "pp_files_repo": "git@github.com:ONLYOFFICE-data/pp-files.git",
   "pp_files_branch": "",
   "document_formats_repo": "git@git.onlyoffice.com:ONLYOFFICE/document-formats.git",
