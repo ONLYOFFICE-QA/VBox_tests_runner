@@ -726,7 +726,7 @@ wheels = [
 [[package]]
 name = "host-tools"
 version = "2.5"
-source = { git = "https://github.com/l8556/host_tools.git?branch=master#2bb8094df6bc2b7c01dbceae558998b84129c381" }
+source = { git = "https://github.com/l8556/host_tools.git?branch=master#4b9706aa1092e0e48a221db4a56aa9a958d69c48" }
 dependencies = [
     { name = "distro" },
     { name = "py7zr" },
@@ -1682,7 +1682,7 @@ wheels = [
 [[package]]
 name = "s3wrapper"
 version = "0.1.0"
-source = { git = "https://github.com/l8556/S3Wrapper.git?branch=master#d192b73fc283073c862c23f023df6f31f96c9d75" }
+source = { git = "https://github.com/l8556/S3Wrapper.git?branch=master#229a91309613a9c3c87259c2e242f760c0777220" }
 dependencies = [
     { name = "boto3" },
     { name = "rich" },
@@ -1700,9 +1700,8 @@ wheels = [
 [[package]]
 name = "ssh-wrapper"
 version = "0.1.0"
-source = { git = "https://github.com/l8556/SshWrapper.git?branch=master#60428ff9b7657f513569b9371d2b681f2a5f37ca" }
+source = { git = "https://github.com/l8556/SshWrapper.git?branch=master#d185aa6b167e0d39565f78aeb4cc4337d05db097" }
 dependencies = [
-    { name = "cryptography" },
     { name = "paramiko" },
     { name = "rich" },
 ]
