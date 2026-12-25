@@ -1700,9 +1700,8 @@ wheels = [
 [[package]]
 name = "ssh-wrapper"
 version = "0.1.0"
-source = { git = "https://github.com/l8556/SshWrapper.git?branch=master#60428ff9b7657f513569b9371d2b681f2a5f37ca" }
+source = { git = "https://github.com/l8556/SshWrapper.git?branch=master#d185aa6b167e0d39565f78aeb4cc4337d05db097" }
 dependencies = [
-    { name = "cryptography" },
     { name = "paramiko" },
     { name = "rich" },
 ]
