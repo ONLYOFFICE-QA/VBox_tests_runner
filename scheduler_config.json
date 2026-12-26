@@ -8,7 +8,7 @@
     "desktop_pp_community_run_cmd": "uv run inv desktop-test --package community --headless --processes 5 --version {version} --telegram",
     "desktop_pp_enterprise_run_cmd": "uv run inv desktop-test --package enterprise --headless --processes 5 --version {version} --telegram",
     "core_run_cmd": "uv run inv conversion-test --telegram -q --version {version} --no-errors-only",
-    "base_version": "10.0.5",
+    "base_version": "10.1.0",
     "max_builds": 50,
     "recheck_count": 2,
     "recheck_all": false,
