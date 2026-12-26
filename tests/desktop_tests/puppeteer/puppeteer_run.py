@@ -21,6 +21,7 @@ def run_puppeteer_tests(
     suite: Optional[str],
     test_path: Optional[str],
     only_report: bool,
+    restore_snapshot_after: bool = False,
 ) -> None:
     """The Dep.Tests/puppeteer tests on DesktopEditors (run.py --host native) on the VMs, and their report."""
     data = PuppeteerTestData(
@@ -29,6 +30,7 @@ def run_puppeteer_tests(
         suite=suite,
         test_path=test_path,
         package=package,
+        restore_snapshot_after=restore_snapshot_after,
     )
     data.use_vm_names(names)
 

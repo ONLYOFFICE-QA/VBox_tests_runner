@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
+from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -446,8 +447,9 @@ class TestOldHostDownload:
                 get_vm_names=lambda: ['Ubuntu24', 'Windows10', 'Fedora43'], check_vm_names=check_vm_names))
         monkeypatch.setattr(desktop_test_base.multiprocess, 'run', lambda test_class, data, *args: calls.append(
             ('parallel', list(data.vm_names))))
-        monkeypatch.setattr(desktop_run, 'DesktopTest', lambda vm, data: SimpleNamespace(
-            run=lambda headless: run(vm, headless)))
+        monkeypatch.setattr(desktop_test_base.multiprocess, 'run_log', lambda name: nullcontext())
+        monkeypatch.setattr(desktop_run, 'DesktopTest', lambda vm_name, test_data: SimpleNamespace(
+            run=lambda headless: run(vm_name, headless)))
         monkeypatch.setattr(desktop_run, 'DesktopReport', lambda report_path: SimpleNamespace(
             get_full=lambda version: None, print_summary=lambda vm_names: calls.append(('summary', vm_names))))
         monkeypatch.setattr(DesktopPackages, 'download', lambda self, vm_names: calls.append(

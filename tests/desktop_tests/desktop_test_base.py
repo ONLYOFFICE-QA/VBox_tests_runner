@@ -54,7 +54,9 @@ class DesktopTestBase:
                 tools.test_tools.stop_vm()
 
 
-def run_on_vms(test_class: type[DesktopTestBase], data, num_processes: int, headless: bool) -> None:
+def run_on_vms(
+    test_class: type[DesktopTestBase], data, num_processes: int, headless: bool, vm_startup_delay: int = 10
+) -> None:
     """
     Download the packages of data.vm_names (data.host_packages) to the host once, then run the tests on these VMs: in
     parallel processes, or one VM after another, where a failing VM does not stop the others. Puppeteer checks every
@@ -67,12 +69,12 @@ def run_on_vms(test_class: type[DesktopTestBase], data, num_processes: int, head
 
     if num_processes > 1 and len(data.vm_names) > 1:
         data.status_bar = False
-        multiprocess.run(test_class, data, num_processes, 10, headless)
+        multiprocess.run(test_class, data, num_processes, vm_startup_delay, headless)
         return
 
     data.status_bar = True
     for vm in Vbox().check_vm_names(data.vm_names):
         try:
-            test_class(vm, data).run(headless=headless)
+            multiprocess.run_test(test_class, vm, data, headless)
         except Exception as e:
             print(f"[red]|ERROR|{vm}| {e}")

@@ -23,6 +23,7 @@ def run_old_desktop_tests(
     custom_config: bool,
     retest: bool,
     open_retries: Optional[int],
+    restore_snapshot_after: bool = False,
 ) -> None:
     """The desktop_editor_testing tests on the VMs (desktop-test --old)."""
     data = DesktopTestData(
@@ -35,6 +36,7 @@ def run_old_desktop_tests(
         package=package or 'community',
         open_retries=open_retries or 0,
         retest=retest,
+        restore_snapshot_after=restore_snapshot_after,
     )
     data.use_vm_names(names)
     report = DesktopReport(report_path=data.full_report_path)
@@ -42,7 +44,7 @@ def run_old_desktop_tests(
     if not only_portal:
         if names:
             data.check_vm_names()
-        run_on_vms(DesktopTest, data, num_processes, headless)
+        run_on_vms(DesktopTest, data, num_processes, headless, vm_startup_delay=5)
         report.get_full(data.version)
 
     if only_portal and not report.exists():

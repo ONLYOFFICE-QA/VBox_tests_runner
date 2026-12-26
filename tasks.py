@@ -13,13 +13,14 @@ import ast
 
 from elevate import elevate
 from host_tools import Process, Service
-from invoke import task
+from invoke import Exit, task
 from rich import print
-from rich.prompt import Prompt
-from vboxwrapper import Vbox, VirtualMachine
+from rich.prompt import Confirm, Prompt
+from vboxwrapper import Vbox, VboxApi, VirtualMachine
 
 import tests.multiprocessing as multiprocess
 from frameworks import PackageURLChecker, VmManager, TestScheduler
+from frameworks.VboxMachine import GuestIp, VmConfig
 from frameworks.DepTests import DocBuilder
 from frameworks.git import branches_table
 from tests import (
@@ -81,7 +82,7 @@ def conversion_test(
     test_data.status_bar = True
 
     for vm_name in test_data.vm_names if not name else [name]:
-        ConversionTests(vm_name=vm_name, test_data=test_data).run(headless=headless)
+        multiprocess.run_test(ConversionTests, vm_name, test_data, headless)
 
 
 @task
@@ -175,6 +176,7 @@ def desktop_test(
     custom_config: bool = False,
     retest: bool = False,
     open_retries: Optional[int] = None,
+    restore_snapshot_after: bool = False,
 ):
     """
     Run the desktop tests: the Dep.Tests/puppeteer tests by default, the desktop_editor_testing tests with --old.
@@ -200,6 +202,7 @@ def desktop_test(
     :param custom_config: --old: read custom_config.json instead of desktop_tests_config.json and upload it to the VMs
     :param retest: --old: retest the VMs with errors in the report
     :param open_retries: --old: number of retries for opening the application
+    :param restore_snapshot_after: Restore the VM snapshot after the tests too, as before them (frees the host disk)
     """
     check_desktop_test_flags(
         old=old,
@@ -233,6 +236,7 @@ def desktop_test(
             custom_config=custom_config,
             retest=retest,
             open_retries=open_retries,
+            restore_snapshot_after=restore_snapshot_after,
         )
     else:
         run_puppeteer_tests(
@@ -245,6 +249,7 @@ def desktop_test(
             suite=suite,
             test_path=test_path,
             only_report=only_report,
+            restore_snapshot_after=restore_snapshot_after,
         )
 
 
@@ -258,6 +263,7 @@ def builder_test(
     connect_portal: bool = False,
     telegram: bool = False,
     only_portal: bool = False,
+    restore_snapshot_after: bool = False,
 ):
     """
     Run builder tests and send reports.
@@ -270,11 +276,13 @@ def builder_test(
     :param connect_portal: Send results to report portal
     :param telegram: Send results to Telegram
     :param only_portal: Only send to portal, do not run tests
+    :param restore_snapshot_after: Restore the VM snapshot after the tests too, as before them (frees the host disk)
     """
     num_processes = int(processes) if processes else 1
     data = BuilderTestData(
         version=version or Prompt.ask("[red]Please enter version"),
         config_path=join(getcwd(), "builder_tests_config.json"),
+        restore_snapshot_after=restore_snapshot_after,
     )
     report_path = data.full_report_path
 
@@ -303,7 +311,7 @@ def builder_test(
             else:
                 data.status_bar = True
                 for vm in vms:
-                    BuilderTests(vm, data).run(headless=headless)
+                    multiprocess.run_test(BuilderTests, vm, data, headless)
         finally:
             print(branches_table(data.branches, title=f"Builder tests {data.version} ran on branches"))
 
@@ -334,8 +342,11 @@ def run_vm(c, name: str = "", headless=False):
     vm.run(headless=headless)
     vm.network.wait_up(status_bar=True)
     vm.wait_logged_user(status_bar=True)
+    # Net/0 of a NAT + host-only VM is NAT 10.0.2.15, the host reaches it on the host-only address
+    guest_ip = GuestIp(vm=vm, vm_config=VmConfig(vm_name=vm.name))
+    ip = guest_ip.wait_reachable() if guest_ip.hostonly else guest_ip.get()
     return print(
-        f"[green]ip: [red]{vm.network.get_ip()}[/]\nuser: [red]{vm.get_logged_user()}[/]"
+        f"[green]ip: [red]{ip}[/]\nuser: [red]{vm.get_logged_user()}[/]"
     )
 
 
@@ -434,22 +445,117 @@ def reset_vbox(c, soft: bool = False):
         Service.start("VBoxSDS")
 
 
-@task
-def reset_last_snapshot(c, group_name: Optional[str] = None):
+@task(
+    iterable=['names'],
+    help={
+        'names': "VMs of the group (default: all): a name, a list \"['Windows10','Ubuntu22']\", "
+                 "Windows10,Ubuntu22 or -n Windows10 -n Ubuntu22",
+        'group_name': "VirtualBox group (default: DesktopTests); None: all VMs of VirtualBox (asks first)",
+        'stop': "Power off running VMs first, as the tests do (asks first)",
+        'dry_run': "Only show which snapshot each VM would be restored to",
+    }
+)
+def reset_last_snapshot(
+        c,
+        group_name: Optional[str] = "DesktopTests",
+        names: Optional[List[str]] = None,
+        stop: bool = False,
+        dry_run: bool = False
+):
     """
-    Restore the last snapshot for all VMs in a group.
+    Restore the VMs of a group to their current snapshot, the same rollback the tests do before a run.
+
+    A running VM is skipped: a test run or a person may be using it.
+    With group_name None (-g None) these are all VMs of VirtualBox, the ones outside the test group too:
+    asks before restoring all of them.
 
     :param c: Context (invoke requirement)
-    :param group_name: Group name
+    :param group_name: VirtualBox group name (default: DesktopTests, the group of the test VMs; None: all VMs)
+    :param names: Only these VMs of the group: a name, a list like "['Windows10','Ubuntu22']",
+        Windows10,Ubuntu22 or the flag repeated (optional)
+    :param stop: Power off running VMs before the rollback, as the tests do (asks first)
+    :param dry_run: Only show what would be done
     """
-    if not group_name:
-        raise ValueError("Needed specified group name")
+    if group_name and group_name.strip().lower() != 'none':
+        group_name = group_name.strip().strip('/')
+        groups = list(filter(None, Vbox().get_group_list()))
+        if group_name not in groups:
+            raise ValueError(f"|ERROR| Can't found group name: {group_name}. Groups: {groups}")
+        source = f"the group {group_name}"
+    else:
+        group_name = None
+        source = "VirtualBox"
 
-    if group_name not in group_list(c):
-        raise ValueError(f"Can't found group name: {group_name}")
+    vm_names = []
+    for vm_name, vm_uuid in Vbox().vm_list(group_name):
+        if VirtualMachine(vm_uuid).info.is_inaccessible():
+            print(f"[yellow]|WARNING| The VM {vm_uuid} is inaccessible, skipped")
+        else:
+            vm_names.append(vm_name)
+    selected = []
+    for value in names or []:
+        parsed = _parse_names(value)
+        selected += [str(vm_name).strip() for vm_name in (parsed if isinstance(parsed, list) else parsed.split(','))]
+    selected = [vm_name for vm_name in selected if vm_name]
+    if names and not selected:
+        raise ValueError(f"|ERROR| No VM names in --names: {names}")
+    if selected:
+        unknown = [vm_name for vm_name in selected if vm_name not in vm_names]
+        if unknown:
+            raise ValueError(f"|ERROR| Not in {source}: {unknown}")
+        vm_names = list(dict.fromkeys(selected))
 
-    for vm_name in vm_list(c, group_name=group_name):
-        VirtualMachine(vm_id=vm_name[0]).snapshot.restore()
+    vms = [VirtualMachine(vm_name) for vm_name in vm_names]
+    no_snapshot = [vm.name for vm in vms if vm.machine.currentSnapshot is None]
+    for vm_name in no_snapshot:
+        print(f"[yellow]|WARNING|{vm_name}| The VM has no snapshot, skipped")
+    vms = [vm for vm in vms if vm.name not in no_snapshot]
+    running = [vm for vm in vms if VboxApi.is_online(vm.machine.state)]
+
+    skipped = []
+    if not stop:
+        for vm in running:
+            print(
+                f"[yellow]|WARNING|{vm.name}| The VM is {VboxApi.state_name(vm.machine.state)}, skipped "
+                f"(--stop powers it off first)"
+            )
+        skipped = [vm.name for vm in running]
+        vms = [vm for vm in vms if vm not in running]
+        running = []
+
+    if dry_run:
+        for vm in vms:
+            snapshot = vm.snapshot.get_current_snapshot_info().get('name')
+            action = 'Power off and restore' if vm in running else 'Restore'
+            print(f"[cyan]|DRY RUN|{vm.name}| {action} snapshot: [green]{snapshot}[/]")
+        return
+
+    warnings = []
+    if group_name is None and not selected and vms:
+        warnings.append(f"No group given, all VMs of VirtualBox will be restored: {[vm.name for vm in vms]}")
+    if running:
+        warnings.append(f"These running VMs will be powered off: {[vm.name for vm in running]}")
+    if warnings and not Confirm.ask(f"[red]|WARNING| {'. '.join(warnings)}. Continue?", default=False):
+        print("[yellow]|INFO| Cancelled, nothing was restored")
+        return
+
+    failed = []
+    for vm in vms:
+        try:
+            if vm in running:
+                vm.stop()
+            vm.snapshot.restore()
+        except Exception as error:
+            print(f"[red]|ERROR|{vm.name}| Not restored: {error}")
+            failed.append(vm.name)
+
+    print(f"[green]|INFO| Restored {len(vms) - len(failed)} of {len(vm_names)} VMs of {source}")
+    if skipped:
+        print(f"[yellow]|WARNING| Running, not restored: {skipped}")
+    if no_snapshot:
+        print(f"[yellow]|WARNING| No snapshot, not restored: {no_snapshot}")
+    if failed:
+        raise Exit(f"|ERROR| Not restored: {failed}", code=1)
 
 
 @task

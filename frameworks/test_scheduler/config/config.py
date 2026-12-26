@@ -188,7 +188,21 @@ class SchedulerConfig:
         :param config_path: Path to the configuration file
         """
         self.config_path = config_path or self.scheduler_config_path
-        self._config = self._load_config(self.config_path)
+        self.reload()
+
+    def reload(self) -> None:
+        """
+        Reads the configuration file again. An invalid file raises its error and the previous configuration stays.
+        """
+        self._apply_config(self._load_config(self.config_path))
+
+    def _apply_config(self, config: TestSchedulerConfigModel) -> None:
+        """
+        Makes the validated configuration the current one.
+
+        :param config: The validated configuration
+        """
+        self._config = config
         self.scheduling = self._config.scheduling
         self.test_execution_order = self._config.test_execution_order
         self.commands = self._config.commands
@@ -322,14 +336,7 @@ class SchedulerConfig:
             json.dump(flat_config, file, indent=4)
 
         # Update internal state
-        self._config = updated_config
-        self.scheduling = self._config.scheduling
-        self.test_execution_order = self._config.test_execution_order
-        self.commands = self._config.commands
-        self.versions = self._config.versions
-        self.tested_versions_file = self._config.tested_versions_file
-        self.cache_max_versions = self._config.cache_max_versions
-        self.any_package_exists = self._config.any_package_exists
+        self._apply_config(updated_config)
 
     def get_config_dict(self) -> dict:
         """
