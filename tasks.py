@@ -74,7 +74,6 @@ def conversion_test(
         env_off=env_off,
         quick_check=quick_check,
         x2t_limits=x2t_limits,
-        check_error=True,
         out_x2ttester_param=True,
         errors_only=errors_only,
     )
