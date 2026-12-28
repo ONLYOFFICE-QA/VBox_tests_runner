@@ -19,9 +19,9 @@ from frameworks.test_scheduler.config import SchedulerConfig
 from frameworks.test_scheduler.scheduler import TestScheduler as Scheduler
 from tests import DesktopTest, DesktopTestData
 from tests.desktop_tests import (
-    AppImagePackages, DesktopPackages, desktop_packages, desktop_test_base, desktop_test_data_base,
-    desktop_test_tools_base)
-from tests.desktop_tests.puppeteer.tools import PuppeteerReport, PuppeteerTestData
+    AppImagePackages, DesktopPackages, FlatpakPackages, SnapPackages, desktop_packages, desktop_test_base,
+    desktop_test_data_base, desktop_test_tools_base, snap_packages)
+from tests.desktop_tests.puppeteer.tools import PuppeteerReport, PuppeteerTestData, PuppeteerTestTools
 from tests.desktop_tests.puppeteer.tools.puppeteer_paths import PuppeteerPaths
 from tests.desktop_tests.puppeteer.tools.run_script import RunScript
 from tests.desktop_tests.desktop_editor_testing.tools import DesktopReport, DesktopTestTools
@@ -52,6 +52,9 @@ class TestPuppeteerTestDataPackage:
         (None, 'desktop_portable', VERSION),
         ('community', 'desktop', f'{VERSION}_community'),
         ('enterprise', 'desktop_enterprise', f'{VERSION}_enterprise'),
+        ('appimage', 'desktop', f'{VERSION}_appimage'),
+        ('snap', 'desktop', f'{VERSION}_snap'),
+        ('flatpak', 'desktop', f'{VERSION}_flatpak'),
     ])
     def test_category_and_report_folder(self, package, category, folder):
         data = PuppeteerTestData(version=VERSION, config_path=CONFIG, package=package)
@@ -64,8 +67,8 @@ class TestPuppeteerTestDataPackage:
         assert data.app_dir('windows') == 'C:/Program Files/ONLYOFFICE/DesktopEditors'
 
     def test_unknown_package(self):
-        with pytest.raises(ValueError, match='Package snap is not one of community, enterprise'):
-            PuppeteerTestData(version=VERSION, config_path=CONFIG, package='snap')
+        with pytest.raises(ValueError, match='Package deb is not one of community, enterprise, snap'):
+            PuppeteerTestData(version=VERSION, config_path=CONFIG, package='deb')
 
     def test_missing_app_dir_fails_before_any_vm(self, tmp_path):
         with pytest.raises(ValueError, match='packages.community.app_dir.windows is not set'):
@@ -201,6 +204,174 @@ class TestLinuxInstallBlock:
         assert code == 'code=1'
         assert 'run.py ' not in log
         assert log.strip().splitlines()[-1] == '|ERROR| onlyoffice-desktopeditors-enterprise 10.0.5-63 is not installed'
+
+
+@pytest.mark.skipif(not GIT_BASH, reason='needs bash')
+class TestLinuxAppImageBlock:
+    APPIMAGE = 'ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64.AppImage'
+
+    def _run(self, tmp_path, monkeypatch) -> tuple[str, str]:
+        script = _script(tmp_path, monkeypatch, 'appimage', package_file=self.APPIMAGE)
+        script._path.remote.app_dir = f'{tmp_path.as_posix()}/linked'
+        return _run_bash(script, tmp_path)
+
+    def test_run_py_starts_the_appimage(self, tmp_path, monkeypatch):
+        self._appimage(tmp_path, VERSION)
+        code, log = self._run(tmp_path, monkeypatch)
+        assert code == 'code=0' and f'installed: appimage {VERSION}' in log
+        assert f'nativeOptions.version= nativeOptions.appDir={tmp_path.as_posix()}/linked ' in log
+        assert (tmp_path / 'linked' / 'DesktopEditors').exists()
+        assert 'dpkg' not in log and 'rpm' not in log
+
+    def _appimage(self, tmp_path, version) -> None:
+        path = tmp_path / self.APPIMAGE
+        path.write_text(f'#!/bin/sh\necho "ONLYOFFICE ver. {version}" >&2\n', encoding='utf-8', newline='')
+        path.chmod(0o755)
+
+    def test_other_build_skips_run_py(self, tmp_path, monkeypatch):
+        self._appimage(tmp_path, '10.0.5.62')
+        code, log = self._run(tmp_path, monkeypatch)
+        assert code == 'code=1' and 'run.py ' not in log
+        assert log.strip().splitlines()[-1] == f'|ERROR| appimage {VERSION} is not installed'
+
+    def test_no_appimage_skips_run_py(self, tmp_path, monkeypatch):
+        code, log = self._run(tmp_path, monkeypatch)
+        assert code == 'code=1'
+        assert 'run.py ' not in log
+
+
+@pytest.mark.skipif(not GIT_BASH, reason='needs bash')
+@pytest.mark.parametrize('package, file, install', [
+    ('snap', 'onlyoffice-desktopeditors-10.0.5-63-amd64.snap-revision',
+     'snap install onlyoffice-desktopeditors --channel=latest/beta --revision=1936'),
+    ('flatpak', 'onlyoffice-desktopeditors-10.0.5-63.flatpakref', 'flatpak install --user -y --noninteractive '),
+])
+class TestLinuxSandboxBlock:
+    def _run(self, tmp_path, monkeypatch, package, file, version=VERSION, install_code=0) -> tuple[str, str]:
+        (tmp_path / file).write_text('1936', encoding='utf-8')
+        bin_dir = tmp_path / 'bin'
+        bin_dir.mkdir()
+        # real files: the start script runs in a shell of its own, which does not see the functions of STUBS
+        stub = bin_dir / package
+        stub.write_text(f'#!/bin/sh\necho "{package} $*"\n'
+                        f'case "$1" in install) exit {install_code};; run) echo "ONLYOFFICE ver. {version}" >&2;; esac\n',
+                        encoding='utf-8', newline='')
+        stub.chmod(0o755)
+        script = _script(tmp_path, monkeypatch, package, package_file=file)
+        script._path.remote.app_dir = f'{tmp_path.as_posix()}/linked'
+        return _run_bash(script, tmp_path, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    def test_run_py_starts_the_package(self, tmp_path, monkeypatch, package, file, install):
+        code, log = self._run(tmp_path, monkeypatch, package, file)
+        assert code == 'code=0'
+        assert install in log and f'installed: {package} {VERSION}' in log
+        assert f'nativeOptions.version= nativeOptions.appDir={tmp_path.as_posix()}/linked ' in log
+        app = 'org.onlyoffice.desktopeditors' if package == 'flatpak' else 'onlyoffice-desktopeditors'
+        start = (tmp_path / 'linked' / 'DesktopEditors').read_text(encoding='utf-8')
+        assert start == f'#!/bin/sh\nexec {package} run {app} "$@"\n'
+
+    def test_other_build_skips_run_py(self, tmp_path, monkeypatch, package, file, install):
+        code, log = self._run(tmp_path, monkeypatch, package, file, version='10.0.5.62')
+        assert code == 'code=1' and 'run.py ' not in log
+        assert log.strip().splitlines()[-1] == f'|ERROR| {package} {VERSION} is not installed'
+
+    def test_failed_install_skips_run_py(self, tmp_path, monkeypatch, package, file, install):
+        code, log = self._run(tmp_path, monkeypatch, package, file, install_code=1)
+        assert code == 'code=1' and 'run.py ' not in log
+        assert log.strip().splitlines()[-1] == f'|ERROR| {package} failed to install {file}'
+
+
+class TestSnapRevision:
+    PAGE = ('<h3 id="linux-snap">Snapcraft</h3><p><strong>amd64:</strong></p><pre>sudo snap install x --revision=1945'
+            '</pre><p><strong>arm64:</strong></p><pre>sudo snap install x --revision=1944</pre><h3 id="linux-appimage">')
+
+    @pytest.mark.parametrize('page, arch, revision', [
+        (PAGE, 'amd64', '1945'), (PAGE, 'arm64', '1944'),
+        (PAGE.replace(' --revision=1945', ''), 'amd64', None),  # not the revision of the other architecture
+        ('<h3 id="linux-appimage">', 'amd64', None),
+    ])
+    def test_find_revision(self, page, arch, revision):
+        assert SnapPackages.find_revision(page, arch) == revision
+
+    @pytest.mark.parametrize('version, folder', [
+        ('10.0.5.65', 'hotfix/v10.0.5/65'), ('10.1.0.7', 'release/v10.1.0/7'), ('99.99.99.4911', 'develop/4911')])
+    def test_page_url(self, version, folder):
+        packages = SnapPackages(PuppeteerTestData(version=version, config_path=CONFIG, package='snap'))
+        assert packages.page_url.endswith(f'/reports/{folder}/desktop.html')
+
+    def test_download_writes_the_revision_of_the_arch(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(DesktopPackages, 'packages_dir', str(tmp_path))
+        monkeypatch.setattr(snap_packages, 'urlopen', lambda url, timeout: BytesIO(self.PAGE.encode()))
+        packages = SnapPackages(PuppeteerTestData(version=VERSION, config_path=CONFIG, package='snap'))
+        path = Path(packages.local_path(packages.url('debian-arm64')))
+        packages._download(packages.url('debian-arm64'), str(path))
+        assert path.read_bytes() == b'1944'
+
+
+class TestFlatpakRef:
+    REF = 'https://dl.flathub.org/build-repo/{}/org.onlyoffice.desktopeditors.flatpakref'
+
+    def _find(self, monkeypatch, author='ONLYOFFICE', state='success', bot='flathubbot') -> str | None:
+        def commit(sha, build):
+            return {'sha': sha, 'commit': {'message': f'Update version to 10.0.5-{build}\n\ntext',
+                                           'committer': {'date': '2026-12-20T03:14:26Z'}}}
+
+        def comment(run, number, user=bot):
+            return {'user': {'login': user}, 'body': f'[Test build succeeded](https://ci/{run}) {self.REF.format(number)}'}
+
+        answers = {
+            '/pulls?': [{'number': 1, 'title': 'Update version to 10.0.5', 'head': {'user': {'login': author}, 'sha': 'b'}}],
+            '/commits?sha=b&': [commit('b', 630), commit('a', 63)],
+            '/commits/a/': [{'context': 'flathub/build', 'state': state, 'target_url': 'https://ci/11'}],
+            # a comment of another run or user comes later, and does not win
+            '/issues/1/comments?since=2026-12-20T03:14:26Z': [
+                comment(11, 354508), comment(12, 355255), comment(11, 666, user='someone')],
+        }
+        monkeypatch.setattr(FlatpakPackages, '_get', lambda self, path: next(
+            answer for start, answer in answers.items() if path.startswith(start)))
+        return FlatpakPackages(PuppeteerTestData(version=VERSION, config_path=CONFIG, package='flatpak')).find_ref()
+
+    def test_ref_of_the_run_that_built_the_commit(self, monkeypatch):
+        assert self._find(monkeypatch) == self.REF.format(354508)
+
+    @pytest.mark.parametrize('change', [{'author': 'other'}, {'state': 'failure'}, {'bot': 'other'}])
+    def test_no_ref(self, monkeypatch, change):
+        assert self._find(monkeypatch, **change) is None
+
+    def test_ref_is_read_again_in_every_run(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(DesktopPackages, 'packages_dir', str(tmp_path))
+        monkeypatch.setattr(desktop_packages, 'VboxMachine', lambda name: SimpleNamespace(os_name='ubuntu'))
+        packages = FlatpakPackages(PuppeteerTestData(version=VERSION, config_path=CONFIG, package='flatpak'))
+        ref = Path(packages.local_path(packages.url('debian')))
+        for text in ('old', 'new'):
+            source = tmp_path / f'{text}.ref'
+            source.write_text(text, encoding='utf-8')
+            monkeypatch.setattr(FlatpakPackages, 'find_ref', lambda self: source.as_uri())
+            packages.download(['Ubuntu24'])
+            assert ref.read_text(encoding='utf-8') == text
+
+
+class TestPuppeteerLinuxPackageOfVm:
+    @pytest.mark.parametrize('package, os_name, url', [
+        ('appimage', 'ubuntu', 'ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64'), ('appimage', 'windows 10', None),
+        ('snap', 'fedora', 'onlyoffice-desktopeditors-10.0.5-63-amd64.snap-revision'), ('snap', 'windows 10', None),
+        ('flatpak', 'debian arm64', 'onlyoffice-desktopeditors-10.0.5-63.flatpakref'), ('flatpak', 'windows 10', None),
+    ])
+    def test_windows_vm_gets_a_no_package_row(self, tmp_path, monkeypatch, package, os_name, url):
+        monkeypatch.setattr(DesktopPackages, 'packages_dir', str(tmp_path / 'packages'))
+        monkeypatch.setattr(desktop_test_tools_base, 'VboxMachine', lambda name: SimpleNamespace(
+            name=name, os_name=os_name, os_type='windows' if 'windows' in os_name else 'linux'))
+        monkeypatch.setattr(PuppeteerTestTools, '_get_test_tools', lambda self: None)
+        data = PuppeteerTestData(version=VERSION, config_path=CONFIG, package=package)
+        data.report_dir = str(tmp_path / 'report')
+        tools = PuppeteerTestTools('Vm', data)
+        assert tools.package_url == url
+        # the deb or rpm of the build is not asked for
+        monkeypatch.setattr(tools.package_checker, 'run', lambda **_: pytest.fail('checked the deb or rpm'))
+        assert tools.check_package_exists()
+        assert not tools.check_package_downloaded()
+        row = tools.report.read().iloc[0]
+        assert (row['Status'] == tools.portal_data.test_status.not_exists_package) == (url is None)
 
 
 class TestRunScriptText:

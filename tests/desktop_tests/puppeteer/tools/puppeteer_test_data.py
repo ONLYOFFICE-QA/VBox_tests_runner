@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from frameworks.VersionHandler import VersionHandler
 
-from ...desktop_packages import INSTALLER_PACKAGES
+from ...desktop_packages import INSTALLER_PACKAGES, LINUX_ONLY_PACKAGES
 from ...desktop_test_data_base import DesktopTestDataBase
 
 from .puppeteer_paths import PuppeteerLocalPaths
@@ -21,12 +21,13 @@ class PuppeteerTestData(DesktopTestDataBase):
     :param suite: Suite of ``test-suites/native/`` to run; overrides the config
     :param test_path: Test file or folder relative to ``puppeteer/tests``; replaces the suite when set
     :param package: ``community`` or ``enterprise``: the deb, rpm or exe of the build is installed on the VM and
-        ``run.py`` runs the installed app from ``packages.<package>.app_dir`` of the config; None: the portable build
+        ``run.py`` runs the installed app from ``packages.<package>.app_dir`` of the config; ``appimage``,
+        ``snap``, ``flatpak`` (Linux only): ``run.py`` runs that package of the build; None: the portable build
     """
     suite: Optional[str] = None
     test_path: Optional[str] = None
 
-    packages: tuple = field(default=INSTALLER_PACKAGES, init=False)
+    packages: tuple = field(default=INSTALLER_PACKAGES + LINUX_ONLY_PACKAGES, init=False)
     min_version: str = field(default='10.0.3.15', init=False)
     """Oldest build the native host accepts (MIN_APP_VERSION in engine/script/js/native/nativeTester.js)."""
 

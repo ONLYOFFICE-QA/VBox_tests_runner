@@ -12,7 +12,7 @@ from frameworks.package_checker.report import CSVReport
 from frameworks.test_data import PortalData
 from frameworks.test_tools import TestTools, TestToolsWindows, TestToolsLinux
 
-from .desktop_packages import DesktopPackages
+from .desktop_packages import LINUX_ONLY_PACKAGES, DesktopPackages
 from .desktop_paths_base import DesktopPathsBase
 from .desktop_report_base import DesktopReportBase
 from .desktop_run_script_base import DesktopRunScriptBase
@@ -73,10 +73,13 @@ class DesktopTestToolsBase:
         """
         Whether the package of this VM is published: the result of the package checker report, checked again on S3
         when the report has no result. A missing package gets a PACKAGE_NOT_EXISTS row. For an OS with no package
-        name, _handle_no_package_name() decides (True runs the tests anyway).
+        name, _handle_no_package_name() decides (True runs the tests anyway). An AppImage, snap or flatpak the host
+        finds itself does not depend on the deb or rpm: check_package_downloaded() checks it.
         """
         if not self.package_name:
             return self._handle_no_package_name()
+        if self.packages and self.data.package in LINUX_ONLY_PACKAGES:
+            return True
 
         version = str(self.data.version)
         category = self.data.package_category

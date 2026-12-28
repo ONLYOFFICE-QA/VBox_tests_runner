@@ -112,8 +112,8 @@ Both kinds of tests:
   List of virtual machine names to run tests on.
 - **hosts_arm64** _(optional)_:
   The list used instead of `hosts` on an arm64 host.
-- **packages** _(required for puppeteer `--package` and for `--old`
-  `community`, `enterprise` without `--update-from-version`)_:
+- **packages** _(required for `--package` `community` and `enterprise`,
+  with `--old` only without `--update-from-version`)_:
   `packages.<package>.app_dir.linux` and `.windows`: folder of the installed
   app on the VM for `community` and `enterprise`, passed to run.py as
   `nativeOptions.appDir`; the `--old` VM script checks the installed build
@@ -176,8 +176,8 @@ A flag of the other kind of tests stops the command.
 
 `--package` values:
 
-- puppeteer: `community`, `enterprise`; without `--package`, the portable
-  build. Reports go to `<version>_<package>`.
+- puppeteer: `community`, `enterprise`, `snap`, `appimage`, `flatpak`; without
+  `--package`, the portable build. Reports go to `<version>_<package>`.
   - The host downloads each installer (deb, rpm, exe of the package checker
     templates) once into `tmp/packages/<version>` and uploads it to the VMs
     that need it. The VM package comes from the VirtualBox OS type, as in
@@ -188,6 +188,18 @@ A flag of the other kind of tests stops the command.
     It then checks that the tested build is installed in `app_dir`.
     A failed step skips run.py and its error is the last line of
     `out/vm_run.log` and of the report row.
+  - `appimage` (Linux only): the host downloads it as for `--old` below.
+    run.py starts the AppImage itself, so the VM needs FUSE (`fusermount`);
+    its `--version` is checked first.
+    Windows VMs get a `PACKAGE_NOT_EXISTS` row.
+  - `snap`, `flatpak` (Linux only): the VM must have `snap` or `flatpak` and
+    internet access. The host finds the tested build: the snap revision on
+    the build page (`reports/<branch>/<version>/<build>/desktop.html`), the
+    `.flatpakref` in the Flathub pull request of the version (with
+    `~/.github/token`). The VM installs it, checks its `--version` and starts
+    it with `snap run` or `flatpak run`. Windows VMs get a
+    `PACKAGE_NOT_EXISTS` row, a build without a snap or flatpak an error row.
+    Flathub deletes a test build after about a week.
 - `--old`: `community` (default), `enterprise`, `snap`, `appimage`, `flatpak`.
   Reports go to `<version>_<package>`, Community to `<version>`.
   Enterprise packages exist only as deb, rpm and exe.

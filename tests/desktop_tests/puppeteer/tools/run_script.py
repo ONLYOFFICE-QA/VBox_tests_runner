@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from typing import Optional
 
+from ...desktop_packages import LINUX_ONLY_PACKAGES
 from ...desktop_run_script_base import DesktopRunScriptBase
 
 from .puppeteer_paths import PuppeteerPaths
@@ -16,7 +17,8 @@ class RunScript(DesktopRunScriptBase):
 
     With a package (``package_file``, the installer uploaded next to the script), the script installs it first
     (``get_guarded_install_commands``) and run.py runs the installed app from ``nativeOptions.appDir`` instead of
-    downloading the build.
+    downloading the build. For an AppImage, snap or flatpak ``app_dir`` is a folder of the script with only
+    ``DesktopEditors``, a link to the AppImage or a script that starts the package.
 
     The setup steps stop the script on the first error. Whatever run.py ends with, ``puppeteer/out`` (with the
     run.py output in ``out/vm_run.log``) is packed into ``out_archive`` for the host, and the script exits with
@@ -50,6 +52,10 @@ class RunScript(DesktopRunScriptBase):
             'exit $code' if self.is_ps1 else 'exit "$code"',
         ]
         return self._join(commands)
+
+    @property
+    def app_dir(self) -> Optional[str]:
+        return self._path.remote.app_dir if self.data.package in LINUX_ONLY_PACKAGES else super().app_dir
 
     def get_fail_fast_command(self) -> str:
         """bash stops on a failed step; pipefail gives a pipeline the exit code of its command, not of tee."""
