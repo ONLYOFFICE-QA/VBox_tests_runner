@@ -22,7 +22,6 @@ class ConversionTestData(TestData):
     :param env_off: Disable environment setup
     :param quick_check: Run quick check mode
     :param x2t_limits: X2T process limits
-    :param check_error: Check for errors mode
     :param out_x2ttester_param: Additional x2ttester output parameters
     :param errors_only: x2ttester reports only failed conversions (False passes --no-errors-only)
     """
@@ -35,7 +34,6 @@ class ConversionTestData(TestData):
     env_off: bool = False
     quick_check: bool = False
     x2t_limits: Optional[int] = None
-    check_error: bool = False
     out_x2ttester_param: bool = False
     errors_only: bool = True
     __status_bar: bool | None = None
@@ -137,9 +135,6 @@ class ConversionTestData(TestData):
 
         if self.x2t_limits is not None:
             args.append(f"--x2t-limits {self.x2t_limits}")
-
-        if self.check_error:
-            args.append("--check-error")
 
         if self.out_x2ttester_param:
             args.append("--out-x2ttester-param")
