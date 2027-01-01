@@ -5,7 +5,7 @@ from typing import List
 
 from rich import print
 from pydantic import BaseModel, conint, constr, field_validator
-from vboxwrapper import VirtualMachine
+from vboxwrapper import VboxApi, VirtualMachine
 from frameworks.decorators import class_cache
 
 
@@ -138,6 +138,7 @@ class VmConfig:
         self.speculative_execution_control = self._config.speculative_execution_control
         self.network = self._config.network
         self.host_adapters = self._get_valid_host_adapters_names()
+        self.hostonly_adapters = self._get_hostonly_adapters_names()
         self._check_specified_adapter()
 
     def _check_specified_adapter(self):
@@ -150,7 +151,16 @@ class VmConfig:
             disconnected, not supported, or does not meet criteria (e.g., wireless and not 'Up' status).
         """
         for adapter in self.network:
-            if adapter.adapter_name and adapter.adapter_name not in self.host_adapters:
+            if not adapter.adapter_name:
+                continue
+
+            if adapter.connect_type == 'hostonly':
+                if adapter.adapter_name not in self.hostonly_adapters:
+                    raise ValueError(
+                        f"[red]|ERROR| Host-only adapter '{adapter.adapter_name}' not found on host "
+                        f"or not up. Host-only adapters: {self.hostonly_adapters}"
+                    )
+            elif adapter.adapter_name not in self.host_adapters:
                 raise ValueError(
                     f"[red]|ERROR| Adapter '{adapter.adapter_name}' not found on host or not supported. "
                     f"The adapter may have the status 'Up' and not be wireless."
@@ -238,6 +248,20 @@ class VmConfig:
         return [
             adapter.get('Name') for adapter in adapters
             if adapter.get('Wireless') == 'No' and adapter.get('Status') == 'Up'
+        ]
+
+    @staticmethod
+    def _get_hostonly_adapters_names() -> List[str]:
+        """
+        Get the host-only interfaces of the host that are up.
+
+        :return: Names of the host-only interfaces
+        """
+        constants = VboxApi.constants()
+        return [
+            interface.name for interface in VboxApi.array(VboxApi.host(), 'networkInterfaces')
+            if interface.interfaceType == constants.HostNetworkInterfaceType_HostOnly
+            and interface.status == constants.HostNetworkInterfaceStatus_Up
         ]
 
     def update_config(self, **kwargs):

@@ -2,7 +2,7 @@
 import re
 import time
 from contextlib import nullcontext
-from os.path import join, dirname
+from os.path import isfile, join, dirname
 from subprocess import CompletedProcess
 
 from host_tools.utils import Dir
@@ -11,6 +11,7 @@ from rich import print
 from vboxwrapper import VirtualMachine
 from host_tools import File
 from rich.console import Console
+from rich.markup import escape
 from tempfile import gettempdir
 
 from .schtasks_command import SchtasksCommand
@@ -57,8 +58,7 @@ class VboxUtilsVista(VboxUtilsWindows):
                 if status_bar:
                     self._update_status_bar(status)
 
-        self._download_log_file()
-        print(f'[cyan]|INFO|{File.read(self.tmp_log_file)}')
+        print(f'[cyan]|INFO|{escape(self._read_log())}')
 
     def get_schtasks_status(self) -> str:
         return self._find_status(self._retry_cmd(self.schtasks.status()).stdout)
@@ -72,21 +72,11 @@ class VboxUtilsVista(VboxUtilsWindows):
         self._retry_cmd(self.schtasks.run())
 
     def _update_status_bar(self, status: Console().status) -> None:
-
-        def tail_lines(lines: list, max_stdout_lines: int = 20) -> list:
-            return lines[-max_stdout_lines:]
-
-        self._download_log_file()
-        recent_lines = ''.join(tail_lines(self._read_lines(self.tmp_log_file)))
-        status.update(f"[cyan]{recent_lines}")
+        recent_lines = '\n'.join(self._read_log().splitlines()[-20:])
+        status.update(f"[cyan]{escape(recent_lines)}")
 
     def _is_task_running(self) -> bool:
         return self.get_schtasks_status().lower() == "running"
-
-    @staticmethod
-    def _read_lines(file_path, mode='r') -> list:
-        with open(file_path, mode) as file:
-            return file.readlines()
 
     def _retry_cmd(self, cmd: str, max_retries: int = 20, delay: int = 1) -> CompletedProcess:
         for _ in range(max_retries):
@@ -103,6 +93,11 @@ class VboxUtilsVista(VboxUtilsWindows):
         match = re.search(r'Status:\s+(.*?)\n', stdout)
         return match.group(1).strip() if match else ''
 
-    def _download_log_file(self) -> None:
+    def _read_log(self) -> str:
         Dir.create(dirname(self.tmp_log_file), stdout=False)
         self.file.copy_from(self.log_file, self.tmp_log_file)
+        if not isfile(self.tmp_log_file):  # no log on the guest: the task has not started
+            return ''
+        # The programs of the guest write in its own code page, not in UTF-8.
+        with open(self.tmp_log_file, encoding='utf-8', errors='replace') as file:
+            return file.read()

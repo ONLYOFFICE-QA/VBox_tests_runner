@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import re
+
 
 class SchtasksCommand:
 
@@ -9,7 +11,8 @@ class SchtasksCommand:
         return self._build_command("query", "/v /fo LIST")
 
     def create(self, command: str) -> str:
-        # TODO
+        # The cmd that runs schtasks takes a bare `>>` or `&` for itself: the log got the answer of schtasks.
+        command = re.sub(r'([&|<>^])', r'^\1', command)
         return fr'schtasks /create /tn "{self.task_name}" /tr "cmd.exe /c \"{command}\"" /sc onstart /rl highest'
 
     def run(self) -> str:

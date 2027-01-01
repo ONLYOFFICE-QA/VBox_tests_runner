@@ -13,6 +13,7 @@ import subprocess
 from host_tools import File
 import time
 from rich import print
+from rich.markup import escape
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
@@ -31,6 +32,7 @@ class TestScheduler:
     to avoid duplicate test execution.
     """
 
+    job_id: str = "version_check_and_tests"
     package_categories: Dict[str, str] = {
         "desktop_pp": "desktop_portable",
         "desktop_pp_community": "desktop",
@@ -60,8 +62,13 @@ class TestScheduler:
         self.config = SchedulerConfig(config_path)
         self.checker = PackageURLChecker()
         self.jenkins = Jenkins()
-        self.tested_versions_file = tested_versions_file or self.config.tested_versions_file
+        self._tested_versions_file = tested_versions_file
         self.scheduler = None
+
+    @property
+    def tested_versions_file(self) -> str:
+        """Path to the file storing tested versions: the given one or the one of the current config."""
+        return self._tested_versions_file or self.config.tested_versions_file
 
     def load_tested_versions(self) -> Dict[str, List[str]]:
         """
@@ -163,6 +170,8 @@ class TestScheduler:
         """
         Start scheduled test execution with specified parameters.
 
+        The scheduler config is read again before every check; the parameters given here stay in force over it.
+
         :param start_hour: Hour to start checking (0-23, uses config if None)
         :param end_hour: Hour to stop checking (0-23, uses config if None)
         :param interval_minutes: Check interval in minutes (uses config if None)
@@ -171,20 +180,7 @@ class TestScheduler:
         :param recheck_count: Number of latest versions to recheck (uses config if None)
         :param recheck_all: If True, recheck all versions in report (uses config if None)
         """
-
-        start_hour = start_hour or self.config.scheduling.start_hour
-        end_hour = end_hour or self.config.scheduling.end_hour
-        interval_minutes = interval_minutes or self.config.scheduling.interval_minutes
-        base_version = base_version or self.config.versions.base_version
-        max_builds = max_builds or self.config.versions.max_builds
-        recheck_count = recheck_count or self.config.versions.recheck_count
-        recheck_all = recheck_all or self.config.versions.recheck_all
-
         print("[green]|INFO| Starting scheduled test runner[/]")
-        print(
-            f"[green]|INFO| Schedule: Every {interval_minutes} minutes "
-            f"from {start_hour}:00 to {end_hour}:00[/]"
-        )
 
         try:
             # Run first check immediately
@@ -428,16 +424,16 @@ class TestScheduler:
 
     def _initialize_scheduler(
         self,
-        interval_minutes: int,
-        base_version: str,
-        max_builds: int,
-        recheck_count: int,
-        recheck_all: bool,
         start_hour: Optional[int] = None,
         end_hour: Optional[int] = None,
+        interval_minutes: Optional[int] = None,
+        base_version: Optional[str] = None,
+        max_builds: Optional[int] = None,
+        recheck_count: Optional[int] = None,
+        recheck_all: Optional[bool] = None,
     ) -> None:
         """
-        Initialize the background scheduler with specified parameters.
+        Initialize the background scheduler. A parameter left None is taken from the config at every check.
 
         :param start_hour: Hour to start checking
         :param end_hour: Hour to stop checking
@@ -447,18 +443,61 @@ class TestScheduler:
         :param recheck_count: Number of latest versions to recheck
         :param recheck_all: If True, recheck all versions in report
         """
+        def check():
+            self._reload_config(start_hour, end_hour, interval_minutes)
+            self.check_and_run_tests(base_version, max_builds, recheck_count, recheck_all)
+
         self.scheduler = BackgroundScheduler()
-        cron_trigger = CronTrigger(
+        self.scheduler.add_job(
+            func=check,
+            trigger=self._get_cron_trigger(start_hour, end_hour, interval_minutes),
+            id=self.job_id,
+            replace_existing=True,
+        )
+
+    def _get_cron_trigger(
+        self, start_hour: Optional[int], end_hour: Optional[int], interval_minutes: Optional[int]
+    ) -> CronTrigger:
+        """
+        Create the trigger of the checks. A parameter left None is taken from the current config.
+
+        :param start_hour: Hour to start checking
+        :param end_hour: Hour to stop checking
+        :param interval_minutes: Check interval in minutes
+        :return: Cron trigger
+        """
+        start_hour = start_hour or self.config.scheduling.start_hour
+        end_hour = end_hour or self.config.scheduling.end_hour
+        interval_minutes = interval_minutes or self.config.scheduling.interval_minutes
+
+        trigger = CronTrigger(
             minute=f"*/{interval_minutes}",
             hour=self._get_cron_trigger_hour(start_hour, end_hour),
         )
-
-        self.scheduler.add_job(
-            func=lambda: self.check_and_run_tests(base_version, max_builds, recheck_count, recheck_all),
-            trigger=cron_trigger,
-            id="version_check_and_tests",
-            replace_existing=True,
+        print(
+            f"[green]|INFO| Schedule: Every {interval_minutes} minutes "
+            f"from {start_hour}:00 to {end_hour}:00[/]"
         )
+        return trigger
+
+    def _reload_config(
+        self, start_hour: Optional[int], end_hour: Optional[int], interval_minutes: Optional[int]
+    ) -> None:
+        """
+        Read the scheduler config again before a check. An invalid file is reported, the check runs on the
+        previous values.
+
+        :param start_hour: Hour to start checking given at the start
+        :param end_hour: Hour to stop checking given at the start
+        :param interval_minutes: Check interval given at the start
+        """
+        try:
+            self.config.reload()
+            self.scheduler.reschedule_job(
+                self.job_id, trigger=self._get_cron_trigger(start_hour, end_hour, interval_minutes)
+            )
+        except Exception as e:
+            print(f"[red]|ERROR| Scheduler config is not applied, the previous values stay: {escape(str(e))}[/]")
 
     def _get_cron_trigger_hour(self, start_hour: Optional[int], end_hour: Optional[int]) -> str:
         """

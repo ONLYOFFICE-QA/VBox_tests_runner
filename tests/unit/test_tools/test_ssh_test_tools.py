@@ -6,7 +6,7 @@ import pytest
 
 from ssh_wrapper import SshException
 
-from frameworks.test_tools import test_tools_linux
+from frameworks.test_tools import ssh_test_tools
 from frameworks.test_tools.exceptions import VirtualMachinePoweredOff
 from frameworks.test_tools.ssh_connection import LinuxScriptDemon, SSHConnection
 
@@ -57,7 +57,7 @@ def test_wait_ends_when_systemctl_never_answers():
 
 def clean_known_hosts(path, ip: str) -> None:
     tools = SimpleNamespace(paths=SimpleNamespace(local=SimpleNamespace(known_hosts=str(path))))
-    test_tools_linux.TestToolsLinux._clean_known_hosts(tools, ip)
+    ssh_test_tools.SshTestTools._clean_known_hosts(tools, ip)
 
 
 def test_only_the_keys_of_the_ip_are_removed(tmp_path):
