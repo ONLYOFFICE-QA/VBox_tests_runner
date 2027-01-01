@@ -185,8 +185,9 @@ def desktop_test(
     :param processes: Number of parallel processes
     :param telegram: Send the report to Telegram (--old: not with --name)
     :param headless: Run Linux VMs without a VirtualBox window (Windows VMs always show one)
-    :param package: Package to test. Puppeteer: community or enterprise (the deb, rpm or exe is installed on the VM);
-        without it the portable build. --old: community (default), enterprise, snap, appimage or flatpak
+    :param package: Package to test. Puppeteer: community or enterprise (the deb, rpm or exe is installed on the VM),
+        snap, appimage or flatpak (Linux only); without it the portable build. --old: community (default), enterprise,
+        snap, appimage or flatpak
     :param suite: Puppeteer: suite of test-suites/native/ (daily, hourly); default from config
     :param test_path: Puppeteer: test file or folder relative to puppeteer/tests, instead of a suite
     :param only_report: Puppeteer: do not run tests, only merge the VM reports and send them

@@ -9,7 +9,10 @@ from vboxwrapper import Vbox
 from frameworks.VersionHandler import VersionHandler
 from frameworks.test_data import TestData
 
+from .appimage_packages import AppImagePackages
 from .desktop_packages import INSTALLER_PACKAGES, DesktopPackages
+from .flatpak_packages import FlatpakPackages
+from .snap_packages import SnapPackages
 
 CONFIG_FILE = 'desktop_tests_config.json'
 """Config of the desktop tests, in the working folder."""
@@ -109,7 +112,10 @@ class DesktopTestDataBase(TestData):
     @property
     def host_packages(self) -> Optional[DesktopPackages]:
         """The packages the host downloads for the VMs before they start, None when it downloads none."""
-        return DesktopPackages(self) if self.script_installs else None
+        if self.script_installs:
+            return DesktopPackages(self)
+        packages = {'appimage': AppImagePackages, 'snap': SnapPackages, 'flatpak': FlatpakPackages}.get(self.package)
+        return packages(self) if packages else None
 
     def _check_package_options(self):
         if self.package != self.default_package and self.package not in self.packages:

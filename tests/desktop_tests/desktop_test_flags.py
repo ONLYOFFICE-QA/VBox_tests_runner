@@ -8,7 +8,7 @@ from .desktop_packages import LINUX_ONLY_PACKAGES
 from .puppeteer import PuppeteerTestData
 
 PUPPETEER_PACKAGES: tuple = PuppeteerTestData.packages
-"""--package values of the puppeteer tests: the deb, rpm or exe installed instead of the portable build."""
+"""--package values of the puppeteer tests: what they run instead of the portable build."""
 OLD_PACKAGES: tuple = DesktopTestData.packages
 """--package values of the desktop_editor_testing tests (--old); without --package they test community."""
 

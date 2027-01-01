@@ -1,23 +1,17 @@
 # -*- coding: utf-8 -*-
-import json
 import re
 import zipfile
 from os import remove, replace
 from os.path import getsize, isfile, join
 from shutil import copyfileobj
 from typing import Optional
-from urllib.request import Request, urlopen
 
-from host_tools import File
-
-from frameworks.test_data.paths import LocalPaths
-
-from .desktop_packages import DesktopPackages
+from .github_packages import GitHubPackages
 
 
-class AppImagePackages(DesktopPackages):
+class AppImagePackages(GitHubPackages):
     """
-    AppImages of the tested build for ``--old --package appimage``: artifacts of the GitHub Actions workflow
+    AppImages of the tested build for ``--package appimage``: artifacts of the GitHub Actions workflow
     "Build APPIMAGE package" of ONLYOFFICE/appimage-desktopeditors (started by hand, kept 28 days), one per
     architecture: ``ONLYOFFICE_DesktopEditors-10.0.5-63-x86_64`` is a zip of
     ``ONLYOFFICE_Desktop_Editors-10.0.5-63.glibc2.17-x86_64.AppImage``. The host downloads each one once with its
@@ -81,17 +75,3 @@ class AppImagePackages(DesktopPackages):
             with zip_file.open(member) as source, open(f"{path}.part", 'wb') as target:
                 copyfileobj(source, target, 1024 * 1024)
         replace(f"{path}.part", path)
-
-    def _get(self, path: str) -> dict:
-        with urlopen(self._request(f"{self.repo_api}{path}"), timeout=60) as response:
-            return json.load(response)
-
-    @staticmethod
-    def _request(url: str) -> Request:
-        """
-        A GitHub API request with the token of the host. The token is not sent on to a redirect: the API answers the
-        download of an artifact with a redirect to its storage.
-        """
-        request = Request(url, headers={'Accept': 'application/vnd.github+json'})
-        request.add_unredirected_header('Authorization', f"Bearer {File.read(LocalPaths.github_token).strip()}")
-        return request

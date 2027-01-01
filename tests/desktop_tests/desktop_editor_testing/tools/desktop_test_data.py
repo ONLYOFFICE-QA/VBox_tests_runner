@@ -5,7 +5,6 @@ from typing import Optional, Union, List
 from dataclasses import dataclass, field
 from os.path import join
 
-from ...appimage_packages import AppImagePackages
 from ...desktop_packages import INSTALLER_PACKAGES, LINUX_ONLY_PACKAGES, DesktopPackages
 from ...desktop_test_data_base import DesktopTestDataBase
 
@@ -68,7 +67,7 @@ class DesktopTestData(DesktopTestDataBase):
     @property
     def host_packages(self) -> Optional[DesktopPackages]:
         """The packages the host downloads for the VMs, None when open-test installs (``install``)."""
-        return AppImagePackages(self) if self.package == 'appimage' and not self.install else super().host_packages
+        return None if self.install else super().host_packages
 
     def _report_root(self) -> str:
         # the working folder at call time, not LocalPaths.reports_dir (the one at import): it may change in between

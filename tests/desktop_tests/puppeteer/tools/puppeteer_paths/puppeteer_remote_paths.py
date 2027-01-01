@@ -17,6 +17,8 @@ class PuppeteerRemotePaths(RemotePaths):
         self.engine_path: str = self._join_path(self.puppeteer_path, 'engine')
         self.venv_path: str = self._join_path(self.script_dir, 'venv')
         self.formats_file: str = self._join_path(self.puppeteer_path, PuppeteerLocalPaths.formats_file_name)
+        # nativeOptions.appDir of an AppImage, snap or flatpak: only DesktopEditors, which starts it
+        self.app_dir: str = self._join_path(self.script_dir, 'app')
         self.out_dir: str = self._join_path(self.puppeteer_path, 'out')
         # out/ is packed into one file in a folder of its own: the host downloads that folder, which keeps the
         # tree of out/ intact and takes one copy instead of one per file

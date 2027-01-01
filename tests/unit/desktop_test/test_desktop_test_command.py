@@ -46,9 +46,14 @@ class TestDesktopTestFlags:
     def test_old_packages(self, package):
         _check(old=True, package=package, detailed_telegram=True, open_retries=1)
 
-    def test_unknown_package_stops(self):
-        with pytest.raises(Exit, match='--package deb: the --old tests take community, enterprise, snap'):
-            _check(old=True, package='deb')
+    @pytest.mark.parametrize('package', [None, 'community', 'enterprise', 'snap', 'appimage', 'flatpak'])
+    def test_puppeteer_packages(self, package):
+        _check(package=package, test_path='tests/web/desktop')
+
+    @pytest.mark.parametrize('old, kind', [(True, '--old'), (False, 'puppeteer')])
+    def test_unknown_package_stops(self, old, kind):
+        with pytest.raises(Exit, match=f'--package deb: the {kind} tests take community, enterprise, snap'):
+            _check(old=old, package='deb')
 
     @pytest.mark.parametrize('package', ['snap', 'appimage', 'flatpak'])
     def test_update_only_of_community_and_enterprise(self, package):

@@ -70,7 +70,8 @@ class PuppeteerTestTools(DesktopTestToolsBase):
 
     def handle_package_not_exists(self, url: Optional[str] = None) -> None:
         print(
-            f"[bold red]|ERROR|{self.vm.name}| Package {self.data.package_category} {self.package_name} is not exists"
+            f"[bold red]|ERROR|{self.vm.name}| Package {self.data.package or self.data.package_category} "
+            f"{self.package_name} is not exists"
             f"{f': {url}' if url else ''}"
         )
         self.report.write_status(
